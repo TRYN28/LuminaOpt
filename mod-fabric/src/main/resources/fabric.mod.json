@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "luminaopt",
+  "version": "${version}",
+  "name": "LuminaOpt",
+  "description": "Optimizacion avanzada de cliente, efectos realistas de chapuzon/natacion, menu nativo estilo OptiFine y perfilador de shaders LuminaShader.",
+  "authors": [
+    "TRYN28"
+  ],
+  "contact": {
+    "homepage": "https://github.com/TRYN28/LuminaOpt",
+    "sources": "https://github.com/TRYN28/LuminaOpt"
+  },
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "com.luminaopt.client.LuminaOptClient"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.18.0",
+    "minecraft": ">=26.1",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
+}

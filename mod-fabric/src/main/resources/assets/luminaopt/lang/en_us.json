@@ -1,0 +1,14 @@
+{
+  "luminaopt.title": "LuminaOpt & Shader Settings",
+  "luminaopt.button": "LuminaOpt...",
+  "luminaopt.profile": "Hardware Profile",
+  "luminaopt.water_fx": "Water Splash & Swim Particles",
+  "luminaopt.shore_foam": "Shoreline Foam (Beaches)",
+  "luminaopt.water_waves": "Water Ripples & Current",
+  "luminaopt.fake_gi": "Pseudo-RT Lighting",
+  "luminaopt.dynamic_fps": "Dynamic FPS (Background)",
+  "luminaopt.apply": "Apply & Save",
+  "luminaopt.done": "Done",
+  "luminaopt.on": "ON",
+  "luminaopt.off": "OFF"
+}

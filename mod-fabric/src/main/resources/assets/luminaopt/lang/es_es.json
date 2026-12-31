@@ -1,0 +1,14 @@
+{
+  "luminaopt.title": "Opciones de LuminaOpt y Shaders",
+  "luminaopt.button": "LuminaOpt...",
+  "luminaopt.profile": "Perfil de Hardware",
+  "luminaopt.water_fx": "Chapuzon y Particulas de Agua",
+  "luminaopt.shore_foam": "Espuma en Orillas (Playas)",
+  "luminaopt.water_waves": "Ondas y Corriente de Agua",
+  "luminaopt.fake_gi": "Iluminacion Pseudo-RT",
+  "luminaopt.dynamic_fps": "FPS Dinamico (Segundo Plano)",
+  "luminaopt.apply": "Aplicar y Guardar",
+  "luminaopt.done": "Listo",
+  "luminaopt.on": "SI",
+  "luminaopt.off": "NO"
+}

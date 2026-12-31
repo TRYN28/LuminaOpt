@@ -1,0 +1,17 @@
+# Build outputs & caches
+.gradle/
+build/
+out/
+target/
+*.class
+installer/build/
+dist/
+versions-repo/
+
+# IDE & OS files
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+local.properties

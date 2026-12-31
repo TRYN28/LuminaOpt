@@ -1,0 +1,30 @@
+# LuminaShader - English (US)
+profile.IGPU_TURBO=Integrated GPU Turbo (Max FPS)
+profile.BALANCED=Balanced (Quality + FPS)
+profile.ULTRA_RT=Ultra Pseudo-RT (Dedicated GPU)
+
+screen.WATER=Water & Shoreline Foam
+screen.LIGHTING=Lighting & Pseudo-RT
+screen.SKY_AND_FOG=Sun, Sky & Horizon Fog
+screen.PERFORMANCE=Performance Tuning
+
+option.WATER_FOAM=Shoreline Foam (Beaches/Banks)
+option.WATER_FOAM.comment=Renders animated frothy foam where water meets sand, dirt, or solid blocks.
+option.FOAM_INTENSITY=Foam Intensity
+option.WATER_WAVES=Realistic Water Ripples
+option.WAVE_SPEED=Current Speed
+option.WATER_REFLECTIONS=Sky Water Reflections
+option.WATER_CLARITY=Water Clarity
+
+option.FAKE_GI=Global Illumination (Pseudo-RT)
+option.FAKE_GI.comment=Lightweight screen-space sun & sky light bounce approximation.
+option.GI_STRENGTH=Global Illumination Strength
+option.SUN_BLOOM=Solar Bloom
+option.EXPOSURE=Exposure
+option.SATURATION=Color Saturation
+
+option.VOLUMETRIC_FOG=Atmospheric Horizon Fog
+option.SKY_BRIGHTNESS=Sky Brightness
+option.SUN_SIZE=Sun Disc Size
+
+option.WAVING_FOLIAGE=Waving Leaves & Grass

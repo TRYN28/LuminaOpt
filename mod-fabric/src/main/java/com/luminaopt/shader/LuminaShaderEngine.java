@@ -40,6 +40,7 @@ public final class LuminaShaderEngine {
     private int copyColorTex = 0;
     private int cachedW = 0;
     private int cachedH = 0;
+    private int cachedFmt = 0;
 
     private boolean initialized = false;
     private boolean compiledOk = false;
@@ -264,18 +265,20 @@ public final class LuminaShaderEngine {
         lastStatus = "LuminaGL Activo: " + loadedPack.name() + " (" + loadedPack.glslProgramCount() + " shaders)";
     }
 
-    private void ensureCopyTexture(int w, int h) {
-        if (copyColorTex != 0 && cachedW == w && cachedH == h) return;
+    private void ensureCopyTexture(int w, int h, int internalFormat) {
+        int fmt = (internalFormat != 0) ? internalFormat : GL11.GL_RGBA8;
+        if (copyColorTex != 0 && cachedW == w && cachedH == h && cachedFmt == fmt) return;
         if (copyColorTex != 0) GL11.glDeleteTextures(copyColorTex);
         copyColorTex = GL11.glGenTextures();
         GL11.glBindTexture(GL11.GL_TEXTURE_2D, copyColorTex);
-        GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, w, h, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, (ByteBuffer) null);
+        GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, fmt, w, h, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, (ByteBuffer) null);
         GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
         GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
         GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
         GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
         cachedW = w;
         cachedH = h;
+        cachedFmt = fmt;
     }
 
     private int extractGlId(GpuTexture tex) {
@@ -311,28 +314,59 @@ public final class LuminaShaderEngine {
         int h = main.height;
 
         // Save full GL state so Minecraft's RenderPearl & GUI stay 100% intact
-        int prevFbo = GL11.glGetInteger(GL30.GL_FRAMEBUFFER_BINDING);
+        int prevReadFbo = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
+        int prevDrawFbo = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
         int prevProg = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
         int prevVao = GL11.glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING);
         int prevActiveTex = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
         int prevTex2D = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+        int[] prevViewport = new int[4];
+        GL11.glGetIntegerv(GL11.GL_VIEWPORT, prevViewport);
         boolean blendWas = GL11.glIsEnabled(GL11.GL_BLEND);
         boolean depthWas = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
         boolean cullWas = GL11.glIsEnabled(GL11.GL_CULL_FACE);
+        boolean scissorWas = GL11.glIsEnabled(GL11.GL_SCISSOR_TEST);
+        boolean stencilWas = GL11.glIsEnabled(GL11.GL_STENCIL_TEST);
 
         try {
-            ensureCopyTexture(w, h);
+            // Query exact internal format of Minecraft's MainRenderTarget color texture
+            GL13.glActiveTexture(GL13.GL_TEXTURE0);
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, colorTexId);
+            int realFmt = GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_INTERNAL_FORMAT);
+            int texW = GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_WIDTH);
+            int texH = GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_HEIGHT);
+            if (texW <= 0 || texH <= 0) return;
+            w = texW;
+            h = texH;
 
-            // Step 1: Ultra-fast GPU blit of MainRenderTarget color -> copyColorTex
+            ensureCopyTexture(w, h, realFmt);
+
+            GL11.glDisable(GL11.GL_SCISSOR_TEST);
+            GL11.glDisable(GL11.GL_STENCIL_TEST);
+            GL11.glColorMask(true, true, true, true);
+
+            // Step 1: Attach & verify completeness BEFORE blitting (never risk a black screen!)
             GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, readFbo);
             GL30.glFramebufferTexture2D(GL30.GL_READ_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL11.GL_TEXTURE_2D, colorTexId, 0);
+            GL11.glReadBuffer(GL30.GL_COLOR_ATTACHMENT0);
+            if (GL30.glCheckFramebufferStatus(GL30.GL_READ_FRAMEBUFFER) != GL30.GL_FRAMEBUFFER_COMPLETE) return;
+
             GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, copyFbo);
             GL30.glFramebufferTexture2D(GL30.GL_DRAW_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL11.GL_TEXTURE_2D, copyColorTex, 0);
+            GL11.glDrawBuffer(GL30.GL_COLOR_ATTACHMENT0);
+            if (GL30.glCheckFramebufferStatus(GL30.GL_DRAW_FRAMEBUFFER) != GL30.GL_FRAMEBUFFER_COMPLETE) return;
+
+            // Clear any prior GL errors, then blit scene -> copyColorTex
+            while (GL11.glGetError() != GL11.GL_NO_ERROR) {}
             GL30.glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL11.GL_COLOR_BUFFER_BIT, GL11.GL_NEAREST);
+            if (GL11.glGetError() != GL11.GL_NO_ERROR) return;
 
             // Step 2: Render LuminaShader full-screen pass directly back into MainRenderTarget!
             GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, writeFbo);
             GL30.glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL11.GL_TEXTURE_2D, colorTexId, 0);
+            GL11.glDrawBuffer(GL30.GL_COLOR_ATTACHMENT0);
+            if (GL30.glCheckFramebufferStatus(GL30.GL_FRAMEBUFFER) != GL30.GL_FRAMEBUFFER_COMPLETE) return;
+
             GL11.glViewport(0, 0, w, h);
             GL11.glDisable(GL11.GL_DEPTH_TEST);
             GL11.glDisable(GL11.GL_BLEND);
@@ -371,7 +405,9 @@ public final class LuminaShaderEngine {
             GL11.glDrawArrays(GL11.GL_TRIANGLES, 0, 3);
         } catch (Throwable ignored) {
         } finally {
-            GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, prevFbo);
+            GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, prevReadFbo);
+            GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, prevDrawFbo);
+            GL11.glViewport(prevViewport[0], prevViewport[1], prevViewport[2], prevViewport[3]);
             GL30.glBindVertexArray(prevVao);
             GL20.glUseProgram(prevProg);
             GL13.glActiveTexture(prevActiveTex);
@@ -379,6 +415,8 @@ public final class LuminaShaderEngine {
             if (blendWas) GL11.glEnable(GL11.GL_BLEND); else GL11.glDisable(GL11.GL_BLEND);
             if (depthWas) GL11.glEnable(GL11.GL_DEPTH_TEST); else GL11.glDisable(GL11.GL_DEPTH_TEST);
             if (cullWas) GL11.glEnable(GL11.GL_CULL_FACE); else GL11.glDisable(GL11.GL_CULL_FACE);
+            if (scissorWas) GL11.glEnable(GL11.GL_SCISSOR_TEST); else GL11.glDisable(GL11.GL_SCISSOR_TEST);
+            if (stencilWas) GL11.glEnable(GL11.GL_STENCIL_TEST); else GL11.glDisable(GL11.GL_STENCIL_TEST);
         }
     }
 

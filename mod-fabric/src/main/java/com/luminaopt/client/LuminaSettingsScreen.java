@@ -1,19 +1,19 @@
 package com.luminaopt.client;
 
+import com.luminaopt.lod.LuminaLodManager;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
 /**
- * Native Minecraft-styled OptiFine-like Settings Screen for LuminaOpt & LuminaShader.
- * Uses standard vanilla Minecraft Buttons so it matches the game's UI seamlessly.
+ * Native Minecraft-styled OptiFine-like Settings Screen for LuminaOpt 2.0 (100% Standalone).
  */
 public final class LuminaSettingsScreen extends Screen {
     private final Screen parent;
     private final LuminaConfig config;
 
     public LuminaSettingsScreen(Screen parent, LuminaConfig config) {
-        super(Component.translatable("luminaopt.title"));
+        super(Component.literal("LuminaOpt 2.0 — Motor Propio de Optimizacion"));
         this.parent = parent;
         this.config = config;
     }
@@ -22,12 +22,12 @@ public final class LuminaSettingsScreen extends Screen {
     protected void init() {
         int colLeft = this.width / 2 - 155;
         int colRight = this.width / 2 + 5;
-        int startY = this.height / 6 + 12;
+        int startY = this.height / 6 + 2;
         int rowH = 24;
 
         // Row 1: Hardware Profile (Full Width)
         this.addRenderableWidget(Button.builder(
-                profileLabel(),
+                Component.literal("Perfil: " + config.profile.getLabel()),
                 btn -> {
                     config.profile = config.profile.next();
                     config.applyProfileDefaults();
@@ -36,83 +36,95 @@ public final class LuminaSettingsScreen extends Screen {
                 }
         ).bounds(colLeft, startY, 310, 20).build());
 
-        // Row 2: Water Splash Particles | Shoreline Foam
+        // Row 2: Graphics Backend (OpenGL / Vulkan) | 200-Chunk LOD Distance
         this.addRenderableWidget(Button.builder(
-                toggleLabel("luminaopt.water_fx", config.waterSplashEffects),
+                Component.literal("Motor: " + config.backend.getLabel()),
+                btn -> {
+                    config.backend = config.backend.next();
+                    config.save();
+                    btn.setMessage(Component.literal("Motor: " + config.backend.getLabel()));
+                }
+        ).bounds(colLeft, startY + rowH + 4, 150, 20).build());
+
+        this.addRenderableWidget(Button.builder(
+                Component.literal("Chunks LOD: " + config.lodChunkDistance + " (" + LuminaLodManager.getCachedCount() + ")"),
+                btn -> {
+                    config.cycleLodDistance();
+                    config.save();
+                    btn.setMessage(Component.literal("Chunks LOD: " + config.lodChunkDistance + " (" + LuminaLodManager.getCachedCount() + ")"));
+                }
+        ).bounds(colRight, startY + rowH + 4, 150, 20).build());
+
+        // Row 3: FastMath | 3D Occlusion Culling
+        this.addRenderableWidget(Button.builder(
+                Component.literal("Lumina FastMath: " + (config.fastMath ? "SI" : "NO")),
+                btn -> {
+                    config.fastMath = !config.fastMath;
+                    config.save();
+                    btn.setMessage(Component.literal("Lumina FastMath: " + (config.fastMath ? "SI" : "NO")));
+                }
+        ).bounds(colLeft, startY + rowH * 2 + 4, 150, 20).build());
+
+        this.addRenderableWidget(Button.builder(
+                Component.literal("Occlusion Culling 3D: " + (config.occlusionCulling ? "SI" : "NO")),
+                btn -> {
+                    config.occlusionCulling = !config.occlusionCulling;
+                    config.save();
+                    btn.setMessage(Component.literal("Occlusion Culling 3D: " + (config.occlusionCulling ? "SI" : "NO")));
+                }
+        ).bounds(colRight, startY + rowH * 2 + 4, 150, 20).build());
+
+        // Row 4: Particle Culling | Water Splash & Swim FX
+        this.addRenderableWidget(Button.builder(
+                Component.literal("Culling Particulas: " + (config.particleCulling ? "SI" : "NO")),
+                btn -> {
+                    config.particleCulling = !config.particleCulling;
+                    config.save();
+                    btn.setMessage(Component.literal("Culling Particulas: " + (config.particleCulling ? "SI" : "NO")));
+                }
+        ).bounds(colLeft, startY + rowH * 3 + 4, 150, 20).build());
+
+        this.addRenderableWidget(Button.builder(
+                Component.literal("Chapuzon/Nado Agua: " + (config.waterSplashEffects ? "SI" : "NO")),
                 btn -> {
                     config.waterSplashEffects = !config.waterSplashEffects;
-                    btn.setMessage(toggleLabel("luminaopt.water_fx", config.waterSplashEffects));
                     config.save();
+                    btn.setMessage(Component.literal("Chapuzon/Nado Agua: " + (config.waterSplashEffects ? "SI" : "NO")));
                 }
-        ).bounds(colLeft, startY + rowH + 6, 150, 20).build());
+        ).bounds(colRight, startY + rowH * 3 + 4, 150, 20).build());
 
+        // Row 5: Dynamic FPS | Shaders Screen
         this.addRenderableWidget(Button.builder(
-                toggleLabel("luminaopt.shore_foam", config.shorelineFoam),
-                btn -> {
-                    config.shorelineFoam = !config.shorelineFoam;
-                    btn.setMessage(toggleLabel("luminaopt.shore_foam", config.shorelineFoam));
-                    config.save();
-                }
-        ).bounds(colRight, startY + rowH + 6, 150, 20).build());
-
-        // Row 3: Water Waves | Pseudo-RT GI
-        this.addRenderableWidget(Button.builder(
-                toggleLabel("luminaopt.water_waves", config.waterWaves),
-                btn -> {
-                    config.waterWaves = !config.waterWaves;
-                    btn.setMessage(toggleLabel("luminaopt.water_waves", config.waterWaves));
-                    config.save();
-                }
-        ).bounds(colLeft, startY + rowH * 2 + 6, 150, 20).build());
-
-        this.addRenderableWidget(Button.builder(
-                toggleLabel("luminaopt.fake_gi", config.fakeGlobalIllumination),
-                btn -> {
-                    config.fakeGlobalIllumination = !config.fakeGlobalIllumination;
-                    btn.setMessage(toggleLabel("luminaopt.fake_gi", config.fakeGlobalIllumination));
-                    config.save();
-                }
-        ).bounds(colRight, startY + rowH * 2 + 6, 150, 20).build());
-
-        // Row 4: Dynamic FPS (Full Width)
-        this.addRenderableWidget(Button.builder(
-                toggleLabel("luminaopt.dynamic_fps", config.dynamicFps),
+                Component.literal("FPS Dinamico: " + (config.dynamicFps ? "SI" : "NO")),
                 btn -> {
                     config.dynamicFps = !config.dynamicFps;
-                    btn.setMessage(toggleLabel("luminaopt.dynamic_fps", config.dynamicFps));
                     config.save();
+                    btn.setMessage(Component.literal("FPS Dinamico: " + (config.dynamicFps ? "SI" : "NO")));
                 }
-        ).bounds(colLeft, startY + rowH * 3 + 6, 310, 20).build());
+        ).bounds(colLeft, startY + rowH * 4 + 4, 150, 20).build());
+
+        this.addRenderableWidget(Button.builder(
+                Component.literal("Shaders Lumina..."),
+                btn -> {
+                    if (this.minecraft != null) {
+                        this.minecraft.setScreenAndShow(new LuminaShadersScreen(this, config));
+                    }
+                }
+        ).bounds(colRight, startY + rowH * 4 + 4, 150, 20).build());
 
         // Bottom: Done button
         this.addRenderableWidget(Button.builder(
-                Component.translatable("luminaopt.done"),
+                Component.literal("Listo"),
                 btn -> {
                     config.save();
-                    if (this.minecraft != null) {
-                        this.minecraft.setScreenAndShow(parent);
-                    }
+                    if (this.minecraft != null) this.minecraft.setScreenAndShow(parent);
                 }
-        ).bounds(this.width / 2 - 100, this.height - 32, 200, 20).build());
-    }
-
-    private Component profileLabel() {
-        return Component.translatable("luminaopt.profile")
-                .append(": ")
-                .append(Component.literal(config.profile.getLabel()));
-    }
-
-    private Component toggleLabel(String key, boolean enabled) {
-        return Component.translatable(key)
-                .append(": ")
-                .append(Component.translatable(enabled ? "luminaopt.on" : "luminaopt.off"));
+        ).bounds(this.width / 2 - 100, this.height - 30, 200, 20).build());
     }
 
     @Override
     public void onClose() {
         config.save();
-        if (this.minecraft != null) {
-            this.minecraft.setScreenAndShow(parent);
-        }
+        if (this.minecraft != null) this.minecraft.setScreenAndShow(parent);
     }
 }

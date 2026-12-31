@@ -1,0 +1,19 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.luminaopt.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "MthFastMathMixin",
+    "EntityOcclusionMixin",
+    "BlockEntityOcclusionMixin",
+    "ParticleCullMixin",
+    "ClientLevelLodMixin",
+    "GameRendererShaderMixin",
+    "MinecraftTickMixin",
+    "VideoSettingsScreenMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

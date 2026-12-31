@@ -14,9 +14,9 @@ repositories {
 }
 
 dependencies {
+    // 100% Standalone: ONLY Minecraft + Fabric Loader. ZERO external mod dependencies!
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
     implementation "net.fabricmc:fabric-loader:${project.loader_version}"
-    implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
 }
 
 processResources {
@@ -46,5 +46,9 @@ tasks.withType(JavaCompile).configureEach {
 jar {
     from("../LICENSE") {
         rename { "${it}_${project.base.archivesName.get()}" }
+    }
+    // Bundle LuminaShader directly inside the standalone LuminaOpt mod jar!
+    from("../shaderpack") {
+        into("assets/luminaopt/builtin_shader")
     }
 }

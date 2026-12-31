@@ -3,7 +3,7 @@
   "id": "luminaopt",
   "version": "${version}",
   "name": "LuminaOpt",
-  "description": "Optimizacion avanzada de cliente, efectos realistas de chapuzon/natacion, menu nativo estilo OptiFine y perfilador de shaders LuminaShader.",
+  "description": "Motor de optimizacion 100% propio desde cero para Minecraft: FastMath, Occlusion Culling 3D, LOD de hasta 200 chunks, motor de shaders GLSL nativo con agua realista y espuma en orillas, efectos de chapuzon/natacion y menu estilo OptiFine. Cero dependencias externas.",
   "authors": [
     "TRYN28"
   ],
@@ -18,10 +18,12 @@
       "com.luminaopt.client.LuminaOptClient"
     ]
   },
+  "mixins": [
+    "luminaopt.mixins.json"
+  ],
   "depends": {
     "fabricloader": ">=0.18.0",
     "minecraft": ">=26.1",
-    "java": ">=25",
-    "fabric-api": "*"
+    "java": ">=25"
   }
 }

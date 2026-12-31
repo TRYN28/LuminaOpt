@@ -14,6 +14,7 @@ import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL13;
+import org.lwjgl.opengl.GL14;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL33;
@@ -122,10 +123,10 @@ public final class LuminaShaderEngine {
                 return v;
             }
 
-            // Screen-space ray-marched directional sun shadows (10 steps, iGPU-friendly!)
-            float traceSunShadow(vec3 relPos, vec3 normal, vec3 sunDir) {
-                if (dot(normal, sunDir) <= 0.02) return 0.32;
-                vec3 startPos = relPos + normal * 0.12;
+            // Screen-space ray-marched directional sun shadows (works on both Standard-Z and Reversed-Z!)
+            float traceSunShadow(vec3 relPos, vec3 normal, vec3 sunDir, bool reversedZ) {
+                if (dot(normal, sunDir) <= 0.02) return 0.55;
+                vec3 startPos = relPos + normal * 0.14;
                 float stepLen = 0.45;
                 for (int i = 1; i <= 10; i++) {
                     vec3 samplePos = startPos + sunDir * (stepLen * float(i) * (1.0 + float(i) * 0.14));
@@ -136,17 +137,16 @@ public final class LuminaShaderEngine {
                     if (suv.x < 0.0 || suv.x > 1.0 || suv.y < 0.0 || suv.y > 1.0) break;
                     float sampleDepth = ndc.z * 0.5 + 0.5;
                     float sceneDepth = texture(uDepthTex, suv).r;
-                    // Reversed-Z: larger depth value = closer to camera!
-                    float diff = sceneDepth - sampleDepth;
-                    if (diff > 0.00018 && diff < 0.015) {
-                        return 0.38;
+                    float diff = reversedZ ? (sceneDepth - sampleDepth) : (sampleDepth - sceneDepth);
+                    if (diff > 0.0002 && diff < 0.014) {
+                        return 0.52;
                     }
                 }
                 return 1.0;
             }
 
             // Screen-space ray-marched reflections (SSR) for realistic water
-            vec4 traceWaterSSR(vec3 relPos, vec3 reflectDir) {
+            vec4 traceWaterSSR(vec3 relPos, vec3 reflectDir, bool reversedZ) {
                 float stepLen = 0.85;
                 for (int i = 1; i <= 12; i++) {
                     vec3 sp = relPos + reflectDir * (stepLen * float(i) * (1.0 + float(i) * 0.18));
@@ -157,7 +157,9 @@ public final class LuminaShaderEngine {
                     if (suv.x < 0.01 || suv.x > 0.99 || suv.y < 0.01 || suv.y > 0.99) break;
                     float sampleDepth = ndc.z * 0.5 + 0.5;
                     float sceneDepth = texture(uDepthTex, suv).r;
-                    if (sceneDepth > sampleDepth && (sceneDepth - sampleDepth) < 0.012 && sceneDepth > 0.0006) {
+                    float diff = reversedZ ? (sceneDepth - sampleDepth) : (sampleDepth - sceneDepth);
+                    bool hitTerrain = reversedZ ? (sceneDepth > 0.0006) : (sceneDepth < 0.9994);
+                    if (diff > 0.0 && diff < 0.012 && hitTerrain) {
                         float edgeFade = 1.0 - max(abs(suv.x - 0.5), abs(suv.y - 0.5)) * 1.8;
                         return vec4(texture(uColorTex, suv).rgb, clamp(edgeFade, 0.0, 0.85));
                     }
@@ -220,24 +222,30 @@ public final class LuminaShaderEngine {
             void main() {
                 vec3 col = texture(uColorTex, vUv).rgb;
                 float rawDepth = texture(uDepthTex, vUv).r;
-                bool isSky = rawDepth <= 0.0005;
+
+                // Auto-verify depth buffer is alive & detect Standard-Z vs Reversed-Z!
+                // NEVER draw sky/clouds over the 3D world if depth is empty!
+                float dBot = texture(uDepthTex, vec2(0.5, 0.06)).r;
+                float dMid = texture(uDepthTex, vec2(0.5, 0.50)).r;
+                float dTop = texture(uDepthTex, vec2(0.5, 0.94)).r;
+                bool depthAlive = (abs(dBot - dTop) > 0.0001) || (abs(dMid - dTop) > 0.0001) || (dBot > 0.001 && dBot < 0.999);
+                bool reversedZ = (dTop < dBot);
+                bool isSky = depthAlive && (reversedZ ? (rawDepth <= 0.0005) : (rawDepth >= 0.9995));
 
                 vec3 sunDir = normalize(uSunDir);
 
                 if (isSky) {
                     // Replace flat vanilla sky with real atmospheric sky + drifting 3D volumetric clouds!
-                    vec3 rayDir = normalize(reconstructRelPos(vUv, 0.0005));
+                    vec3 rayDir = normalize(reconstructRelPos(vUv, reversedZ ? 0.0005 : 0.9995));
                     vec3 atmoSky = renderAtmosphericSky(rayDir, sunDir);
-                    // Preserve vanilla moon/sun/stars subtly while overlaying volumetric clouds
-                    col = mix(atmoSky, max(atmoSky, col), 0.22);
-                } else {
+                    col = mix(atmoSky, max(atmoSky, col), 0.25);
+                } else if (depthAlive) {
                     vec3 relPos = reconstructRelPos(vUv, rawDepth);
                     vec3 worldPos = relPos + uCamPos;
                     vec3 viewDir = normalize(relPos);
                     vec3 worldNormal = normalize(cross(dFdx(relPos), dFdy(relPos)));
                     if (dot(worldNormal, -viewDir) < 0.0) worldNormal = -worldNormal;
 
-                    // Detect water surfaces cleanly in 3D (flat top-facing bluish surface)
                     bool isWater = (uUseWater > 0.5)
                             && (worldNormal.y > 0.82)
                             && (col.b > col.r * 1.18)
@@ -245,7 +253,6 @@ public final class LuminaShaderEngine {
                             && (col.g > col.r * 1.02);
 
                     if (isWater) {
-                        // 1. Animated 3D World-Space Water Ripples & Current Normals
                         vec2 wUv1 = worldPos.xz * 1.35 + vec2(uTime * 0.45, uTime * 0.28);
                         vec2 wUv2 = worldPos.xz * 2.60 + vec2(-uTime * 0.35, uTime * 0.52);
                         float h0 = fbm(wUv1) * 0.6 + fbm(wUv2) * 0.4;
@@ -253,7 +260,6 @@ public final class LuminaShaderEngine {
                         float hz = fbm(wUv1 + vec2(0.0, 0.10)) * 0.6 + fbm(wUv2 + vec2(0.0, 0.10)) * 0.4;
                         vec3 wNorm = normalize(vec3((h0 - hx) * 1.65, 1.0, (h0 - hz) * 1.65));
 
-                        // 2. Fresnel + Sky/Sun Reflection + Screen-Space Ray-Marched Reflections (SSR!)
                         float nDotV = max(dot(wNorm, -viewDir), 0.0);
                         float fresnel = 0.05 + 0.95 * pow(1.0 - nDotV, 4.0);
                         vec3 reflDir = reflect(viewDir, wNorm);
@@ -261,16 +267,14 @@ public final class LuminaShaderEngine {
 
                         vec3 waterCol = mix(col * vec3(0.72, 0.94, 1.05), skyRefl, fresnel * 0.72);
                         if (uUseReflections > 0.5) {
-                            vec4 ssr = traceWaterSSR(relPos, reflDir);
+                            vec4 ssr = traceWaterSSR(relPos, reflDir, reversedZ);
                             waterCol = mix(waterCol, ssr.rgb, ssr.a * fresnel * 0.85);
                         }
 
-                        // Crisp animated sun specular glints on waves
                         vec3 halfV = normalize(sunDir - viewDir);
                         float spec = pow(max(dot(wNorm, halfV), 0.0), 110.0) * uDayFactor * (1.0 - uRain * 0.8);
                         waterCol += vec3(1.0, 0.95, 0.85) * spec * 1.6;
 
-                        // 3. SHORELINE FOAM ("Espumita" where water meets sand/dirt/shore blocks!)
                         if (uUseFoam > 0.5) {
                             vec2 eo = uTexelSize * 3.5;
                             float d1 = texture(uDepthTex, vUv + vec2( eo.x, 0.0)).r;
@@ -282,7 +286,6 @@ public final class LuminaShaderEngine {
                             vec3 c3 = texture(uColorTex, vUv + vec2(0.0,  eo.y)).rgb;
                             vec3 c4 = texture(uColorTex, vUv + vec2(0.0, -eo.y)).rgb;
 
-                            // Detect adjacent non-water solid shore block (sand/dirt/grass/stone)
                             float nonWaterAdj = 0.0;
                             if (c1.b <= c1.r * 1.15 && abs(d1 - rawDepth) < 0.015) nonWaterAdj += 0.35;
                             if (c2.b <= c2.r * 1.15 && abs(d2 - rawDepth) < 0.015) nonWaterAdj += 0.35;
@@ -299,13 +302,12 @@ public final class LuminaShaderEngine {
 
                         col = waterCol;
                     } else if (uUseShadows > 0.5) {
-                        // Real 3D Ray-Marched Sun Shadows + Directional Lighting on Terrain!
-                        float shadow = traceSunShadow(relPos, worldNormal, sunDir);
+                        float shadow = traceSunShadow(relPos, worldNormal, sunDir, reversedZ);
                         float nDotL = max(dot(worldNormal, sunDir), 0.0);
                         float sunLit = nDotL * shadow * uDayFactor * (1.0 - uRain * 0.65);
 
-                        vec3 warmSun = vec3(1.10, 1.03, 0.92);
-                        vec3 coolShade = vec3(0.76, 0.84, 0.98);
+                        vec3 warmSun = vec3(1.08, 1.02, 0.93);
+                        vec3 coolShade = vec3(0.78, 0.86, 0.98);
                         col *= mix(coolShade, warmSun, clamp(sunLit * 1.15 + 0.15, 0.0, 1.0));
                     }
                 }
@@ -557,6 +559,9 @@ public final class LuminaShaderEngine {
 
             GL13.glActiveTexture(GL13.GL_TEXTURE1);
             GL11.glBindTexture(GL11.GL_TEXTURE_2D, depthTexId);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL14.GL_TEXTURE_COMPARE_MODE, GL11.GL_NONE);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_NEAREST);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_NEAREST);
             GL20.glUniform1i(GL20.glGetUniformLocation(programId, "uDepthTex"), 1);
 
             viewProj.get(matBuf);

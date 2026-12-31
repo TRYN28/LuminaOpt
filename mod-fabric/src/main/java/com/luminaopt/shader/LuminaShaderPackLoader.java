@@ -31,7 +31,7 @@ public final class LuminaShaderPackLoader {
             boolean hasUnderwaterFilter
     ) {
         public static LoadedPack defaults(String name) {
-            return new LoadedPack(name, 12, 1.10f, 1.14f, 0.32f, 0.42f, 0.35f, true, true, true);
+            return new LoadedPack(name, 14, 1.02f, 1.04f, 0.36f, 0.28f, 0.42f, true, true, true);
         }
     }
 

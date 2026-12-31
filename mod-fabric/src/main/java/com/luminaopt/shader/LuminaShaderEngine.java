@@ -6,7 +6,10 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.tags.FluidTags;
+import net.minecraft.world.phys.Vec3;
+import org.joml.Matrix4f;
 import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
@@ -24,11 +27,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * LuminaShaderEngine 3.5 — Real Full-Screen Color + Depth FBO Shader Engine!
- * Directly samples Minecraft's MainRenderTarget color & depth textures (via RenderPearl GlTexture.glId()),
- * runs a real GLSL 330 Core shader pass (Depth SSAO contact shadows, bright-pass bloom for lava/torches/sun,
- * atmospheric horizon fog, underwater turquoise filter + animated caustics, water vibrance & ACES Filmic),
- * and writes back directly into MainRenderTarget before HUD rendering — 144+ FPS even on iGPUs!
+ * LuminaShaderEngine 3.7 — 3D World-Space Ray-Marched Shadows, Volumetric Moving Clouds,
+ * Realistic Water (Ripples + Screen-Space Reflections + Shoreline Foam), Emissive Glow,
+ * and Soft Underwater Diving Filter — running directly on Minecraft's MainRenderTarget!
  */
 public final class LuminaShaderEngine {
     public static final String BUILTIN_PACK = "LuminaShader (Integrado)";
@@ -52,6 +53,10 @@ public final class LuminaShaderEngine {
     private final long startTimeNanos = System.nanoTime();
     private Method cachedGlIdMethod = null;
 
+    private final Matrix4f viewProj = new Matrix4f();
+    private final Matrix4f invViewProj = new Matrix4f();
+    private final float[] matBuf = new float[16];
+
     private static final String VERT_SRC = """
             #version 330 core
             out vec2 vUv;
@@ -69,6 +74,10 @@ public final class LuminaShaderEngine {
 
             uniform sampler2D uColorTex;
             uniform sampler2D uDepthTex;
+            uniform mat4 uViewProj;
+            uniform mat4 uInvViewProj;
+            uniform vec3 uCamPos;
+            uniform vec3 uSunDir;
             uniform vec2 uTexelSize;
             uniform float uTime;
             uniform float uInWater;
@@ -77,15 +86,18 @@ public final class LuminaShaderEngine {
             uniform float uExposure;
             uniform float uSaturation;
             uniform float uBloomStrength;
-            uniform float uFogStrength;
             uniform float uSsaoStrength;
-            uniform float uUseGi;
+            uniform float uUseShadows;
             uniform float uUseBloom;
-            uniform float uUseWaterFx;
+            uniform float uUseWater;
+            uniform float uUseFoam;
+            uniform float uUseReflections;
 
-            // Minecraft 26.x RenderPearl uses Reversed-Z depth (near = 1.0, far/sky = 0.0)!
-            float linDepth(float d) {
-                return 0.05 / max(d, 0.0001);
+            // Reconstruct 3D camera-relative world position from UV + Reversed-Z depth
+            vec3 reconstructRelPos(vec2 uv, float depth) {
+                vec4 clip = vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+                vec4 world = uInvViewProj * clip;
+                return world.xyz / max(abs(world.w), 1e-6) * sign(world.w);
             }
 
             float hash21(vec2 p) {
@@ -102,6 +114,100 @@ public final class LuminaShaderEngine {
                            mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x), f.y);
             }
 
+            float fbm(vec2 p) {
+                float v = 0.0;
+                v += 0.54 * noise(p);
+                v += 0.28 * noise(p * 2.09 + vec2(17.1, 31.7));
+                v += 0.18 * noise(p * 4.21 + vec2(43.2, 11.9));
+                return v;
+            }
+
+            // Screen-space ray-marched directional sun shadows (10 steps, iGPU-friendly!)
+            float traceSunShadow(vec3 relPos, vec3 normal, vec3 sunDir) {
+                if (dot(normal, sunDir) <= 0.02) return 0.32;
+                vec3 startPos = relPos + normal * 0.12;
+                float stepLen = 0.45;
+                for (int i = 1; i <= 10; i++) {
+                    vec3 samplePos = startPos + sunDir * (stepLen * float(i) * (1.0 + float(i) * 0.14));
+                    vec4 proj = uViewProj * vec4(samplePos, 1.0);
+                    if (proj.w <= 0.0) break;
+                    vec3 ndc = proj.xyz / proj.w;
+                    vec2 suv = ndc.xy * 0.5 + 0.5;
+                    if (suv.x < 0.0 || suv.x > 1.0 || suv.y < 0.0 || suv.y > 1.0) break;
+                    float sampleDepth = ndc.z * 0.5 + 0.5;
+                    float sceneDepth = texture(uDepthTex, suv).r;
+                    // Reversed-Z: larger depth value = closer to camera!
+                    float diff = sceneDepth - sampleDepth;
+                    if (diff > 0.00018 && diff < 0.015) {
+                        return 0.38;
+                    }
+                }
+                return 1.0;
+            }
+
+            // Screen-space ray-marched reflections (SSR) for realistic water
+            vec4 traceWaterSSR(vec3 relPos, vec3 reflectDir) {
+                float stepLen = 0.85;
+                for (int i = 1; i <= 12; i++) {
+                    vec3 sp = relPos + reflectDir * (stepLen * float(i) * (1.0 + float(i) * 0.18));
+                    vec4 proj = uViewProj * vec4(sp, 1.0);
+                    if (proj.w <= 0.0) break;
+                    vec3 ndc = proj.xyz / proj.w;
+                    vec2 suv = ndc.xy * 0.5 + 0.5;
+                    if (suv.x < 0.01 || suv.x > 0.99 || suv.y < 0.01 || suv.y > 0.99) break;
+                    float sampleDepth = ndc.z * 0.5 + 0.5;
+                    float sceneDepth = texture(uDepthTex, suv).r;
+                    if (sceneDepth > sampleDepth && (sceneDepth - sampleDepth) < 0.012 && sceneDepth > 0.0006) {
+                        float edgeFade = 1.0 - max(abs(suv.x - 0.5), abs(suv.y - 0.5)) * 1.8;
+                        return vec4(texture(uColorTex, suv).rgb, clamp(edgeFade, 0.0, 0.85));
+                    }
+                }
+                return vec4(0.0);
+            }
+
+            vec3 renderAtmosphericSky(vec3 worldDir, vec3 sunDir) {
+                float upDot = clamp(worldDir.y, 0.0, 1.0);
+                float sunset = exp(-pow(sunDir.y * 4.5, 2.0));
+                vec3 dayZen = vec3(0.16, 0.44, 0.88);
+                vec3 dayHor = vec3(0.68, 0.85, 0.98);
+                vec3 sunHor = vec3(1.00, 0.48, 0.22);
+                vec3 nitZen = vec3(0.015, 0.025, 0.065);
+                vec3 nitHor = vec3(0.04, 0.06, 0.12);
+
+                vec3 zen = mix(nitZen, dayZen, uDayFactor);
+                vec3 hor = mix(mix(nitHor, dayHor, uDayFactor), sunHor, sunset * 0.78);
+                vec3 sky = mix(zen, hor, pow(1.0 - upDot, 3.0));
+
+                // Realistic glowing sun disc & atmospheric halo
+                float sunDot = max(dot(worldDir, sunDir), 0.0);
+                float sunDisc = smoothstep(0.9985, 0.9996, sunDot) * uDayFactor * (1.0 - uRain * 0.85);
+                float sunHalo = pow(sunDot, 28.0) * (0.32 + 0.42 * sunset) * uDayFactor * (1.0 - uRain * 0.75);
+                vec3 sunCol = mix(vec3(1.0, 0.95, 0.85), vec3(1.0, 0.55, 0.24), sunset);
+                sky += sunCol * (sunHalo + sunDisc * 3.0);
+
+                // Real 3D Procedural Moving Volumetric Clouds (drifting across the sky!)
+                if (worldDir.y > 0.02) {
+                    float planeDist = 175.0 / (worldDir.y + 0.04);
+                    vec2 cUv = (uCamPos.xz + worldDir.xz * planeDist) * 0.0042;
+                    float wind = uTime * 0.024;
+                    float n1 = fbm(cUv + vec2(wind, wind * 0.35));
+                    float n2 = fbm(cUv * 2.15 - vec2(wind * 0.55, -wind * 0.40));
+                    float density = smoothstep(0.46, 0.82, n1 * 0.65 + n2 * 0.35);
+                    density *= smoothstep(0.02, 0.20, worldDir.y);
+
+                    // Self-shadowing light gradient across cloud thickness
+                    float lightGrad = clamp(n2 * 0.75 + sunDot * 0.35, 0.0, 1.0);
+                    vec3 cBright = mix(vec3(0.20, 0.24, 0.34), vec3(1.0, 0.99, 0.96), uDayFactor);
+                    cBright = mix(cBright, vec3(1.0, 0.68, 0.44), sunset * 0.72);
+                    vec3 cDark = mix(vec3(0.07, 0.09, 0.16), vec3(0.56, 0.66, 0.80), uDayFactor);
+                    vec3 cloudCol = mix(cDark, cBright, lightGrad);
+                    sky = mix(sky, cloudCol, density * (0.86 - uRain * 0.22));
+                }
+
+                float luma = dot(sky, vec3(0.299, 0.587, 0.114));
+                return mix(sky, vec3(luma * 0.76), uRain * 0.65);
+            }
+
             vec3 acesFilm(vec3 x) {
                 const float a = 2.51;
                 const float b = 0.03;
@@ -116,70 +222,128 @@ public final class LuminaShaderEngine {
                 float rawDepth = texture(uDepthTex, vUv).r;
                 bool isSky = rawDepth <= 0.0005;
 
-                // 1. Real Depth-Aware Contact Shadows / Fast 4-Tap SSAO (iGPU friendly!)
-                if (!isSky && uUseGi > 0.5) {
-                    float dC = linDepth(rawDepth);
-                    vec2 off = uTexelSize * 2.5;
-                    float d1 = linDepth(texture(uDepthTex, vUv + vec2( off.x,  off.y)).r);
-                    float d2 = linDepth(texture(uDepthTex, vUv + vec2(-off.x,  off.y)).r);
-                    float d3 = linDepth(texture(uDepthTex, vUv + vec2( off.x, -off.y)).r);
-                    float d4 = linDepth(texture(uDepthTex, vUv + vec2(-off.x, -off.y)).r);
-                    float occ = 0.0;
-                    occ += clamp((dC - d1) * 0.45, 0.0, 1.0) * step(abs(dC - d1), 3.0);
-                    occ += clamp((dC - d2) * 0.45, 0.0, 1.0) * step(abs(dC - d2), 3.0);
-                    occ += clamp((dC - d3) * 0.45, 0.0, 1.0) * step(abs(dC - d3), 3.0);
-                    occ += clamp((dC - d4) * 0.45, 0.0, 1.0) * step(abs(dC - d4), 3.0);
-                    float ao = 1.0 - (occ * 0.25) * uSsaoStrength;
-                    col *= ao;
+                vec3 sunDir = normalize(uSunDir);
 
-                    // Warm sunlight lift + cool shadow tint
-                    float luma = dot(col, vec3(0.299, 0.587, 0.114));
-                    vec3 warmSun = vec3(1.06, 1.01, 0.93);
-                    vec3 coolShadow = vec3(0.86, 0.92, 1.05);
-                    col *= mix(coolShadow, warmSun, smoothstep(0.18, 0.65, luma) * uDayFactor);
+                if (isSky) {
+                    // Replace flat vanilla sky with real atmospheric sky + drifting 3D volumetric clouds!
+                    vec3 rayDir = normalize(reconstructRelPos(vUv, 0.0005));
+                    vec3 atmoSky = renderAtmosphericSky(rayDir, sunDir);
+                    // Preserve vanilla moon/sun/stars subtly while overlaying volumetric clouds
+                    col = mix(atmoSky, max(atmoSky, col), 0.22);
+                } else {
+                    vec3 relPos = reconstructRelPos(vUv, rawDepth);
+                    vec3 worldPos = relPos + uCamPos;
+                    vec3 viewDir = normalize(relPos);
+                    vec3 worldNormal = normalize(cross(dFdx(relPos), dFdy(relPos)));
+                    if (dot(worldNormal, -viewDir) < 0.0) worldNormal = -worldNormal;
 
-                    // Atmospheric depth fog (smoothly blends distant terrain!)
-                    float fogT = clamp((dC - 48.0) / 190.0, 0.0, 1.0);
-                    vec3 fogCol = mix(vec3(0.06, 0.09, 0.17), vec3(0.62, 0.78, 0.95), uDayFactor);
-                    fogCol = mix(fogCol, vec3(0.45, 0.49, 0.54), uRain * 0.65);
-                    col = mix(col, fogCol, fogT * fogT * uFogStrength);
+                    // Detect water surfaces cleanly in 3D (flat top-facing bluish surface)
+                    bool isWater = (uUseWater > 0.5)
+                            && (worldNormal.y > 0.82)
+                            && (col.b > col.r * 1.18)
+                            && (col.b > 0.20)
+                            && (col.g > col.r * 1.02);
+
+                    if (isWater) {
+                        // 1. Animated 3D World-Space Water Ripples & Current Normals
+                        vec2 wUv1 = worldPos.xz * 1.35 + vec2(uTime * 0.45, uTime * 0.28);
+                        vec2 wUv2 = worldPos.xz * 2.60 + vec2(-uTime * 0.35, uTime * 0.52);
+                        float h0 = fbm(wUv1) * 0.6 + fbm(wUv2) * 0.4;
+                        float hx = fbm(wUv1 + vec2(0.10, 0.0)) * 0.6 + fbm(wUv2 + vec2(0.10, 0.0)) * 0.4;
+                        float hz = fbm(wUv1 + vec2(0.0, 0.10)) * 0.6 + fbm(wUv2 + vec2(0.0, 0.10)) * 0.4;
+                        vec3 wNorm = normalize(vec3((h0 - hx) * 1.65, 1.0, (h0 - hz) * 1.65));
+
+                        // 2. Fresnel + Sky/Sun Reflection + Screen-Space Ray-Marched Reflections (SSR!)
+                        float nDotV = max(dot(wNorm, -viewDir), 0.0);
+                        float fresnel = 0.05 + 0.95 * pow(1.0 - nDotV, 4.0);
+                        vec3 reflDir = reflect(viewDir, wNorm);
+                        vec3 skyRefl = renderAtmosphericSky(reflDir, sunDir);
+
+                        vec3 waterCol = mix(col * vec3(0.72, 0.94, 1.05), skyRefl, fresnel * 0.72);
+                        if (uUseReflections > 0.5) {
+                            vec4 ssr = traceWaterSSR(relPos, reflDir);
+                            waterCol = mix(waterCol, ssr.rgb, ssr.a * fresnel * 0.85);
+                        }
+
+                        // Crisp animated sun specular glints on waves
+                        vec3 halfV = normalize(sunDir - viewDir);
+                        float spec = pow(max(dot(wNorm, halfV), 0.0), 110.0) * uDayFactor * (1.0 - uRain * 0.8);
+                        waterCol += vec3(1.0, 0.95, 0.85) * spec * 1.6;
+
+                        // 3. SHORELINE FOAM ("Espumita" where water meets sand/dirt/shore blocks!)
+                        if (uUseFoam > 0.5) {
+                            vec2 eo = uTexelSize * 3.5;
+                            float d1 = texture(uDepthTex, vUv + vec2( eo.x, 0.0)).r;
+                            float d2 = texture(uDepthTex, vUv + vec2(-eo.x, 0.0)).r;
+                            float d3 = texture(uDepthTex, vUv + vec2(0.0,  eo.y)).r;
+                            float d4 = texture(uDepthTex, vUv + vec2(0.0, -eo.y)).r;
+                            vec3 c1 = texture(uColorTex, vUv + vec2( eo.x, 0.0)).rgb;
+                            vec3 c2 = texture(uColorTex, vUv + vec2(-eo.x, 0.0)).rgb;
+                            vec3 c3 = texture(uColorTex, vUv + vec2(0.0,  eo.y)).rgb;
+                            vec3 c4 = texture(uColorTex, vUv + vec2(0.0, -eo.y)).rgb;
+
+                            // Detect adjacent non-water solid shore block (sand/dirt/grass/stone)
+                            float nonWaterAdj = 0.0;
+                            if (c1.b <= c1.r * 1.15 && abs(d1 - rawDepth) < 0.015) nonWaterAdj += 0.35;
+                            if (c2.b <= c2.r * 1.15 && abs(d2 - rawDepth) < 0.015) nonWaterAdj += 0.35;
+                            if (c3.b <= c3.r * 1.15 && abs(d3 - rawDepth) < 0.015) nonWaterAdj += 0.35;
+                            if (c4.b <= c4.r * 1.15 && abs(d4 - rawDepth) < 0.015) nonWaterAdj += 0.35;
+
+                            if (nonWaterAdj > 0.05) {
+                                float foamNoise = fbm(worldPos.xz * 3.4 + vec2(uTime * 0.7, -uTime * 0.5));
+                                float waveLap = sin(worldPos.x * 2.5 + worldPos.z * 2.5 - uTime * 3.2) * 0.5 + 0.5;
+                                float foam = clamp(nonWaterAdj * (0.65 + 0.65 * foamNoise * waveLap), 0.0, 1.0);
+                                waterCol = mix(waterCol, vec3(0.94, 0.98, 1.0), smoothstep(0.18, 0.68, foam) * 0.85);
+                            }
+                        }
+
+                        col = waterCol;
+                    } else if (uUseShadows > 0.5) {
+                        // Real 3D Ray-Marched Sun Shadows + Directional Lighting on Terrain!
+                        float shadow = traceSunShadow(relPos, worldNormal, sunDir);
+                        float nDotL = max(dot(worldNormal, sunDir), 0.0);
+                        float sunLit = nDotL * shadow * uDayFactor * (1.0 - uRain * 0.65);
+
+                        vec3 warmSun = vec3(1.10, 1.03, 0.92);
+                        vec3 coolShade = vec3(0.76, 0.84, 0.98);
+                        col *= mix(coolShade, warmSun, clamp(sunLit * 1.15 + 0.15, 0.0, 1.0));
+                    }
                 }
 
-                // 2. Real Bright-Pass Bloom (Torches, Lava, Glowstone, Sun, Bright Sky!)
+                // Real Emissive Light Bloom & Spill (Torches, Lava, Glowstone, Lanterns, Sun!)
                 if (uUseBloom > 0.5) {
-                    vec3 bloom = vec3(0.0);
-                    vec2 bOff = uTexelSize * 4.0;
-                    vec3 s1 = texture(uColorTex, vUv + vec2( bOff.x, 0.0)).rgb;
-                    vec3 s2 = texture(uColorTex, vUv + vec2(-bOff.x, 0.0)).rgb;
-                    vec3 s3 = texture(uColorTex, vUv + vec2(0.0,  bOff.y)).rgb;
-                    vec3 s4 = texture(uColorTex, vUv + vec2(0.0, -bOff.y)).rgb;
-                    bloom += max(s1 - vec3(0.72), vec3(0.0));
-                    bloom += max(s2 - vec3(0.72), vec3(0.0));
-                    bloom += max(s3 - vec3(0.72), vec3(0.0));
-                    bloom += max(s4 - vec3(0.72), vec3(0.0));
-                    col += bloom * 0.25 * uBloomStrength * vec3(1.08, 0.96, 0.84);
+                    vec3 glow = vec3(0.0);
+                    vec2 bo1 = uTexelSize * 3.5;
+                    vec2 bo2 = uTexelSize * 8.0;
+                    vec3 t1 = texture(uColorTex, vUv + vec2( bo1.x,  bo1.y)).rgb;
+                    vec3 t2 = texture(uColorTex, vUv + vec2(-bo1.x,  bo1.y)).rgb;
+                    vec3 t3 = texture(uColorTex, vUv + vec2( bo1.x, -bo1.y)).rgb;
+                    vec3 t4 = texture(uColorTex, vUv + vec2(-bo1.x, -bo1.y)).rgb;
+                    vec3 t5 = texture(uColorTex, vUv + vec2( bo2.x, 0.0)).rgb;
+                    vec3 t6 = texture(uColorTex, vUv + vec2(-bo2.x, 0.0)).rgb;
+                    vec3 t7 = texture(uColorTex, vUv + vec2(0.0,  bo2.y)).rgb;
+                    vec3 t8 = texture(uColorTex, vUv + vec2(0.0, -bo2.y)).rgb;
+                    glow += max(t1 - vec3(0.75), vec3(0.0)) + max(t2 - vec3(0.75), vec3(0.0));
+                    glow += max(t3 - vec3(0.75), vec3(0.0)) + max(t4 - vec3(0.75), vec3(0.0));
+                    glow += (max(t5 - vec3(0.78), vec3(0.0)) + max(t6 - vec3(0.78), vec3(0.0))
+                           + max(t7 - vec3(0.78), vec3(0.0)) + max(t8 - vec3(0.78), vec3(0.0))) * 0.6;
+                    col += glow * 0.16 * uBloomStrength * vec3(1.12, 0.94, 0.78);
                 }
 
-                // 3. Soft Dreamy Underwater Diving Filter + Animated Sunlight Caustics!
-                if (uInWater > 0.5 && uUseWaterFx > 0.5) {
-                    float c1 = noise(vUv * 14.0 + vec2(uTime * 0.45, -uTime * 0.32));
-                    float c2 = noise(vUv * 24.0 - vec2(uTime * 0.30,  uTime * 0.40));
-                    float caust = smoothstep(0.52, 0.86, c1 * 0.6 + c2 * 0.4);
-                    vec3 softBlue = vec3(0.14, 0.54, 0.72);
-                    col = mix(col, softBlue, 0.30);
-                    col += vec3(0.20, 0.52, 0.64) * caust * 0.18 * uDayFactor;
+                // Soft Dreamy Underwater Diving Filter + Animated Caustics
+                if (uInWater > 0.5 && uUseWater > 0.5) {
+                    float c1 = noise(vUv * 15.0 + vec2(uTime * 0.45, -uTime * 0.30));
+                    float c2 = noise(vUv * 26.0 - vec2(uTime * 0.28,  uTime * 0.42));
+                    float caust = smoothstep(0.54, 0.88, c1 * 0.6 + c2 * 0.4);
+                    col = mix(col, vec3(0.14, 0.52, 0.70), 0.28);
+                    col += vec3(0.22, 0.54, 0.68) * caust * 0.18 * uDayFactor;
                 }
 
-                // 4. ACES Filmic Tone Mapping + Rich Color Vibrance
+                // Natural ACES Filmic Tone Mapping (clean, realistic — NOT oversaturated!)
                 col *= uExposure;
                 col = acesFilm(col);
                 float finalLuma = dot(col, vec3(0.2126, 0.7152, 0.0722));
                 col = mix(vec3(finalLuma), col, uSaturation);
-
-                // Subtle cinematic vignette
-                vec2 vig = vUv * (1.0 - vUv.yx);
-                float vFactor = pow(clamp(vig.x * vig.y * 16.0, 0.0, 1.0), 0.14);
-                col *= mix(0.88, 1.0, vFactor);
 
                 fragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
             }
@@ -188,7 +352,6 @@ public final class LuminaShaderEngine {
     public void initIfNeeded(LuminaConfig config) {
         if (initialized) return;
         initialized = true;
-
         loadedPack = LuminaShaderPackLoader.load(config.activeShaderPack, config.getShaderPacksDir());
 
         try {
@@ -262,7 +425,7 @@ public final class LuminaShaderEngine {
         copyFbo = GL30.glGenFramebuffers();
         writeFbo = GL30.glGenFramebuffers();
         compiledOk = true;
-        lastStatus = "LuminaGL Activo: " + loadedPack.name() + " (" + loadedPack.glslProgramCount() + " shaders)";
+        lastStatus = "LuminaGL 3D Activo: " + loadedPack.name();
     }
 
     private void ensureCopyTexture(int w, int h, int internalFormat) {
@@ -308,14 +471,25 @@ public final class LuminaShaderEngine {
         RenderTarget main = gr.mainRenderTarget();
         if (main == null || main.width <= 0 || main.height <= 0) return;
 
+        CameraRenderState camState = gr.gameRenderState().levelRenderState.cameraRenderState;
+        if (camState == null || camState.projectionMatrix == null || camState.viewRotationMatrix == null) return;
+
         int colorTexId = extractGlId(main.getColorTexture());
         int depthTexId = extractGlId(main.getDepthTexture());
         if (colorTexId <= 0 || depthTexId <= 0) return;
 
-        int w = main.width;
-        int h = main.height;
+        // Compute real 3D ViewProjection & Inverse ViewProjection matrices!
+        viewProj.set(camState.projectionMatrix).mul(camState.viewRotationMatrix);
+        invViewProj.set(viewProj).invert();
 
-        // Save full GL state so Minecraft's RenderPearl & GUI stay 100% intact
+        // Exact interpolated 3D Sun direction from Minecraft's SkyRenderState!
+        float sunAngle = gr.gameRenderState().levelRenderState.skyRenderState.sunAngle;
+        float sunX = (float) -Math.sin(sunAngle);
+        float sunY = (float) Math.cos(sunAngle);
+        float sunZ = 0.25f;
+        float sunLen = (float) Math.sqrt(sunX * sunX + sunY * sunY + sunZ * sunZ);
+        sunX /= sunLen; sunY /= sunLen; sunZ /= sunLen;
+
         int prevReadFbo = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
         int prevDrawFbo = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
         int prevProg = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
@@ -336,15 +510,12 @@ public final class LuminaShaderEngine {
         boolean stencilWas = GL11.glIsEnabled(GL11.GL_STENCIL_TEST);
 
         try {
-            // Query exact internal format of Minecraft's MainRenderTarget color texture
             GL13.glActiveTexture(GL13.GL_TEXTURE0);
             GL11.glBindTexture(GL11.GL_TEXTURE_2D, colorTexId);
             int realFmt = GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_INTERNAL_FORMAT);
-            int texW = GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_WIDTH);
-            int texH = GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_HEIGHT);
-            if (texW <= 0 || texH <= 0) return;
-            w = texW;
-            h = texH;
+            int w = GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_WIDTH);
+            int h = GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_HEIGHT);
+            if (w <= 0 || h <= 0) return;
 
             ensureCopyTexture(w, h, realFmt);
 
@@ -352,7 +523,6 @@ public final class LuminaShaderEngine {
             GL11.glDisable(GL11.GL_STENCIL_TEST);
             GL11.glColorMask(true, true, true, true);
 
-            // Step 1: Attach & verify completeness BEFORE blitting (never risk a black screen!)
             GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, readFbo);
             GL30.glFramebufferTexture2D(GL30.GL_READ_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL11.GL_TEXTURE_2D, colorTexId, 0);
             GL11.glReadBuffer(GL30.GL_COLOR_ATTACHMENT0);
@@ -363,12 +533,10 @@ public final class LuminaShaderEngine {
             GL11.glDrawBuffer(GL30.GL_COLOR_ATTACHMENT0);
             if (GL30.glCheckFramebufferStatus(GL30.GL_DRAW_FRAMEBUFFER) != GL30.GL_FRAMEBUFFER_COMPLETE) return;
 
-            // Clear any prior GL errors, then blit scene -> copyColorTex
             while (GL11.glGetError() != GL11.GL_NO_ERROR) {}
             GL30.glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL11.GL_COLOR_BUFFER_BIT, GL11.GL_NEAREST);
             if (GL11.glGetError() != GL11.GL_NO_ERROR) return;
 
-            // Step 2: Render LuminaShader full-screen pass directly back into MainRenderTarget!
             GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, writeFbo);
             GL30.glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL11.GL_TEXTURE_2D, colorTexId, 0);
             GL11.glDrawBuffer(GL30.GL_COLOR_ATTACHMENT0);
@@ -380,8 +548,6 @@ public final class LuminaShaderEngine {
             GL11.glDisable(GL11.GL_CULL_FACE);
 
             GL20.glUseProgram(programId);
-
-            // Unbind RenderPearl's GL33 Sampler Objects on units 0 & 1 so copyColorTex is NEVER texture-incomplete!
             GL33.glBindSampler(0, 0);
             GL33.glBindSampler(1, 0);
 
@@ -393,10 +559,19 @@ public final class LuminaShaderEngine {
             GL11.glBindTexture(GL11.GL_TEXTURE_2D, depthTexId);
             GL20.glUniform1i(GL20.glGetUniformLocation(programId, "uDepthTex"), 1);
 
+            viewProj.get(matBuf);
+            GL20.glUniformMatrix4fv(GL20.glGetUniformLocation(programId, "uViewProj"), false, matBuf);
+            invViewProj.get(matBuf);
+            GL20.glUniformMatrix4fv(GL20.glGetUniformLocation(programId, "uInvViewProj"), false, matBuf);
+
+            Vec3 camPos = camState.pos != null ? camState.pos : Vec3.ZERO;
+            GL20.glUniform3f(GL20.glGetUniformLocation(programId, "uCamPos"), (float) camPos.x, (float) camPos.y, (float) camPos.z);
+            GL20.glUniform3f(GL20.glGetUniformLocation(programId, "uSunDir"), sunX, Math.max(sunY, 0.12f), sunZ);
+
             float timeSec = (System.nanoTime() - startTimeNanos) * 1e-9f;
             boolean inWater = mc.player != null && mc.player.isEyeInFluid(FluidTags.WATER);
             float rain = mc.level.getRainLevel(1.0f);
-            float dayFactor = mc.level.isBrightOutside() ? 1.0f : 0.25f;
+            float dayFactor = Math.max(0.15f, Math.min(1.0f, sunY * 2.5f + 0.35f));
 
             GL20.glUniform2f(GL20.glGetUniformLocation(programId, "uTexelSize"), 1.0f / w, 1.0f / h);
             GL20.glUniform1f(GL20.glGetUniformLocation(programId, "uTime"), timeSec);
@@ -406,11 +581,12 @@ public final class LuminaShaderEngine {
             GL20.glUniform1f(GL20.glGetUniformLocation(programId, "uExposure"), loadedPack.exposure());
             GL20.glUniform1f(GL20.glGetUniformLocation(programId, "uSaturation"), loadedPack.saturation());
             GL20.glUniform1f(GL20.glGetUniformLocation(programId, "uBloomStrength"), loadedPack.bloomStrength());
-            GL20.glUniform1f(GL20.glGetUniformLocation(programId, "uFogStrength"), loadedPack.fogStrength());
             GL20.glUniform1f(GL20.glGetUniformLocation(programId, "uSsaoStrength"), loadedPack.ssaoStrength());
-            GL20.glUniform1f(GL20.glGetUniformLocation(programId, "uUseGi"), config.fakeGlobalIllumination ? 1.0f : 0.0f);
+            GL20.glUniform1f(GL20.glGetUniformLocation(programId, "uUseShadows"), config.fakeGlobalIllumination ? 1.0f : 0.0f);
             GL20.glUniform1f(GL20.glGetUniformLocation(programId, "uUseBloom"), config.sunBloom ? 1.0f : 0.0f);
-            GL20.glUniform1f(GL20.glGetUniformLocation(programId, "uUseWaterFx"), config.waterWaves ? 1.0f : 0.0f);
+            GL20.glUniform1f(GL20.glGetUniformLocation(programId, "uUseWater"), config.waterWaves ? 1.0f : 0.0f);
+            GL20.glUniform1f(GL20.glGetUniformLocation(programId, "uUseFoam"), config.shorelineFoam ? 1.0f : 0.0f);
+            GL20.glUniform1f(GL20.glGetUniformLocation(programId, "uUseReflections"), config.waterReflections ? 1.0f : 0.0f);
 
             GL30.glBindVertexArray(vaoId);
             GL11.glDrawArrays(GL11.GL_TRIANGLES, 0, 3);
@@ -465,7 +641,7 @@ public final class LuminaShaderEngine {
             try { if (writeFbo != 0) GL30.glDeleteFramebuffers(writeFbo); } catch (Throwable ignored) {}
             try { if (copyColorTex != 0) GL11.glDeleteTextures(copyColorTex); } catch (Throwable ignored) {}
         }
-        programId = vaoId = readFbo = copyFbo = writeFbo = copyColorTex = cachedW = cachedH = 0;
+        programId = vaoId = readFbo = copyFbo = writeFbo = copyColorTex = cachedW = cachedH = cachedFmt = 0;
         compiledOk = false;
     }
 }

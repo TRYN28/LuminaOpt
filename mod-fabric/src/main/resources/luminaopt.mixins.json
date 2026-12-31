@@ -13,7 +13,9 @@
     "MinecraftTickMixin",
     "MinecraftScreenRedirectMixin",
     "BlockLightDynamicMixin",
-    "CameraZoomMixin"
+    "CameraZoomMixin",
+    "ClientChunkRetainMixin",
+    "OptionsRenderDistanceMixin"
   ],
   "injectors": {
     "defaultRequire": 1

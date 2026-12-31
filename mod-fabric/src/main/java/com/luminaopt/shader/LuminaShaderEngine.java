@@ -13,6 +13,7 @@ import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
+import org.lwjgl.opengl.GL33;
 
 import java.io.IOException;
 import java.lang.reflect.Method;
@@ -82,10 +83,9 @@ public final class LuminaShaderEngine {
             uniform float uUseBloom;
             uniform float uUseWaterFx;
 
+            // Minecraft 26.x RenderPearl uses Reversed-Z depth (near = 1.0, far/sky = 0.0)!
             float linDepth(float d) {
-                float nearP = 0.05;
-                float farP = 256.0;
-                return (2.0 * nearP * farP) / (farP + nearP - (d * 2.0 - 1.0) * (farP - nearP));
+                return 0.05 / max(d, 0.0001);
             }
 
             float hash21(vec2 p) {
@@ -114,7 +114,7 @@ public final class LuminaShaderEngine {
             void main() {
                 vec3 col = texture(uColorTex, vUv).rgb;
                 float rawDepth = texture(uDepthTex, vUv).r;
-                bool isSky = rawDepth >= 0.9995;
+                bool isSky = rawDepth <= 0.0005;
 
                 // 1. Real Depth-Aware Contact Shadows / Fast 4-Tap SSAO (iGPU friendly!)
                 if (!isSky && uUseGi > 0.5) {
@@ -272,6 +272,8 @@ public final class LuminaShaderEngine {
         copyColorTex = GL11.glGenTextures();
         GL11.glBindTexture(GL11.GL_TEXTURE_2D, copyColorTex);
         GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, fmt, w, h, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, (ByteBuffer) null);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL12.GL_TEXTURE_BASE_LEVEL, 0);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL12.GL_TEXTURE_MAX_LEVEL, 0);
         GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
         GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
         GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
@@ -319,7 +321,12 @@ public final class LuminaShaderEngine {
         int prevProg = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
         int prevVao = GL11.glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING);
         int prevActiveTex = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
-        int prevTex2D = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+        GL13.glActiveTexture(GL13.GL_TEXTURE0);
+        int prevTex0 = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+        int prevSampler0 = GL11.glGetInteger(GL33.GL_SAMPLER_BINDING);
+        GL13.glActiveTexture(GL13.GL_TEXTURE1);
+        int prevTex1 = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+        int prevSampler1 = GL11.glGetInteger(GL33.GL_SAMPLER_BINDING);
         int[] prevViewport = new int[4];
         GL11.glGetIntegerv(GL11.GL_VIEWPORT, prevViewport);
         boolean blendWas = GL11.glIsEnabled(GL11.GL_BLEND);
@@ -374,6 +381,10 @@ public final class LuminaShaderEngine {
 
             GL20.glUseProgram(programId);
 
+            // Unbind RenderPearl's GL33 Sampler Objects on units 0 & 1 so copyColorTex is NEVER texture-incomplete!
+            GL33.glBindSampler(0, 0);
+            GL33.glBindSampler(1, 0);
+
             GL13.glActiveTexture(GL13.GL_TEXTURE0);
             GL11.glBindTexture(GL11.GL_TEXTURE_2D, copyColorTex);
             GL20.glUniform1i(GL20.glGetUniformLocation(programId, "uColorTex"), 0);
@@ -410,8 +421,13 @@ public final class LuminaShaderEngine {
             GL11.glViewport(prevViewport[0], prevViewport[1], prevViewport[2], prevViewport[3]);
             GL30.glBindVertexArray(prevVao);
             GL20.glUseProgram(prevProg);
+            GL13.glActiveTexture(GL13.GL_TEXTURE0);
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, prevTex0);
+            GL33.glBindSampler(0, prevSampler0);
+            GL13.glActiveTexture(GL13.GL_TEXTURE1);
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, prevTex1);
+            GL33.glBindSampler(1, prevSampler1);
             GL13.glActiveTexture(prevActiveTex);
-            GL11.glBindTexture(GL11.GL_TEXTURE_2D, prevTex2D);
             if (blendWas) GL11.glEnable(GL11.GL_BLEND); else GL11.glDisable(GL11.GL_BLEND);
             if (depthWas) GL11.glEnable(GL11.GL_DEPTH_TEST); else GL11.glDisable(GL11.GL_DEPTH_TEST);
             if (cullWas) GL11.glEnable(GL11.GL_CULL_FACE); else GL11.glDisable(GL11.GL_CULL_FACE);

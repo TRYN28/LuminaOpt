@@ -1,4 +1,4 @@
 Manifest-Version: 1.0
 Implementation-Title: LuminaOpt
-Implementation-Version: 3.6.1
+Implementation-Version: 3.6.2
 MixinConfigs: luminaopt.mixins.json

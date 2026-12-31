@@ -1,6 +1,5 @@
 package com.luminaopt.client;
 
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
@@ -9,7 +8,8 @@ import net.minecraft.network.chat.Component;
 
 /**
  * Exact OptiFine-style "Opciones de gráficos" screen replacing Minecraft's VideoSettingsScreen.
- * 2-column native Minecraft button grid matching OptiFine's exact layout + sub-menus.
+ * Uses native Minecraft sliders (AbstractSliderButton) for Plantilla, Renderizado (2-200 chunks),
+ * Simulación, Suavizado de iluminación (0-100%), FPS máximos, and Brillo — matching OptiFine 1:1!
  */
 public final class LuminaVideoSettingsScreen extends Screen {
     public static boolean bypassRedirectOnce = false;
@@ -32,11 +32,14 @@ public final class LuminaVideoSettingsScreen extends Screen {
         int y = this.height / 6 - 10;
         int step = 22;
 
-        // Row 1: Plantilla | Renderizado (hasta 200 chunks!)
-        this.addRenderableWidget(Button.builder(
-                Component.literal("Plantilla: " + cfg.preset.label),
-                b -> {
-                    cfg.preset = cfg.preset.next();
+        // Row 1: Plantilla (Slider) | Renderizado 2..200 chunks (Slider)
+        LuminaConfig.Preset[] presets = LuminaConfig.Preset.values();
+        this.addRenderableWidget(new LuminaSlider(
+                colL, y, 150, 20,
+                LuminaSlider.fromInt(cfg.preset.ordinal(), 0, presets.length - 1),
+                v -> "Plantilla: " + presets[LuminaSlider.toInt(v, 0, presets.length - 1)].label,
+                v -> {
+                    cfg.preset = presets[LuminaSlider.toInt(v, 0, presets.length - 1)];
                     if (cfg.preset == LuminaConfig.Preset.FAST) {
                         cfg.treesQuality = LuminaConfig.QualityLevel.FAST;
                         cfg.fogQuality = LuminaConfig.QualityLevel.FAST;
@@ -51,26 +54,22 @@ public final class LuminaVideoSettingsScreen extends Screen {
                         options.ambientOcclusion().set(true);
                     }
                     cfg.save();
-                    this.rebuildWidgets();
                 }
-        ).bounds(colL, y, 150, 20).build());
+        ));
 
-        this.addRenderableWidget(Button.builder(
-                Component.literal("Renderizado: " + cfg.lodChunkDistance + " chunks"),
-                b -> {
-                    int[] steps = {8, 12, 16, 24, 32, 64, 96, 128, 160, 200};
-                    int next = steps[0];
-                    for (int s : steps) {
-                        if (s > cfg.lodChunkDistance) { next = s; break; }
-                    }
-                    cfg.lodChunkDistance = next;
-                    options.renderDistance().set(Math.min(32, next));
+        this.addRenderableWidget(new LuminaSlider(
+                colR, y, 150, 20,
+                LuminaSlider.fromInt(cfg.lodChunkDistance, 2, 200),
+                v -> "Renderizado: " + LuminaSlider.toInt(v, 2, 200) + " chunks",
+                v -> {
+                    int chunks = LuminaSlider.toInt(v, 2, 200);
+                    cfg.lodChunkDistance = chunks;
+                    options.renderDistance().set(Math.min(32, chunks));
                     cfg.save();
-                    b.setMessage(Component.literal("Renderizado: " + cfg.lodChunkDistance + " chunks"));
                 }
-        ).bounds(colR, y, 150, 20).build());
+        ));
 
-        // Row 2: Iluminación suave | Simulación
+        // Row 2: Iluminación suave (Toggle) | Simulación 5..32 chunks (Slider)
         boolean ao = Boolean.TRUE.equals(options.ambientOcclusion().get());
         this.addRenderableWidget(Button.builder(
                 Component.literal("Iluminación suave: " + (ao ? "SÍ" : "NO")),
@@ -81,43 +80,36 @@ public final class LuminaVideoSettingsScreen extends Screen {
                 }
         ).bounds(colL, y + step, 150, 20).build());
 
-        int sim = options.simulationDistance().get();
-        this.addRenderableWidget(Button.builder(
-                Component.literal("Simulación: " + sim + " chunks"),
-                b -> {
-                    int[] steps = {5, 8, 10, 12, 16, 24, 32};
-                    int cur = options.simulationDistance().get();
-                    int next = steps[0];
-                    for (int s : steps) { if (s > cur) { next = s; break; } }
-                    options.simulationDistance().set(next);
-                    b.setMessage(Component.literal("Simulación: " + next + " chunks"));
-                }
-        ).bounds(colR, y + step, 150, 20).build());
+        this.addRenderableWidget(new LuminaSlider(
+                colR, y + step, 150, 20,
+                LuminaSlider.fromInt(options.simulationDistance().get(), 5, 32),
+                v -> "Simulación: " + LuminaSlider.toInt(v, 5, 32) + " chunks",
+                v -> options.simulationDistance().set(LuminaSlider.toInt(v, 5, 32))
+        ));
 
-        // Row 3: Suavizado de iluminación | FPS máximos
-        this.addRenderableWidget(Button.builder(
-                Component.literal("Suavizado luz: " + cfg.smoothLightingLevel + "%"),
-                b -> {
-                    cfg.smoothLightingLevel = (cfg.smoothLightingLevel >= 100) ? 0 : (cfg.smoothLightingLevel + 25);
+        // Row 3: Suavizado de iluminación 0..100% (Slider) | FPS máximos 10..260 (Slider)
+        this.addRenderableWidget(new LuminaSlider(
+                colL, y + step * 2, 150, 20,
+                LuminaSlider.fromInt(cfg.smoothLightingLevel, 0, 100),
+                v -> "Suavizado de iluminación: " + LuminaSlider.toInt(v, 0, 100) + "%",
+                v -> {
+                    cfg.smoothLightingLevel = LuminaSlider.toInt(v, 0, 100);
                     cfg.save();
-                    b.setMessage(Component.literal("Suavizado luz: " + cfg.smoothLightingLevel + "%"));
                 }
-        ).bounds(colL, y + step * 2, 150, 20).build());
+        ));
 
-        int fps = options.framerateLimit().get();
-        this.addRenderableWidget(Button.builder(
-                Component.literal("FPS máximos: " + (fps >= 260 ? "Sin límite" : fps)),
-                b -> {
-                    int[] steps = {30, 60, 120, 144, 180, 240, 260};
-                    int cur = options.framerateLimit().get();
-                    int next = steps[0];
-                    for (int s : steps) { if (s > cur) { next = s; break; } }
-                    options.framerateLimit().set(next);
-                    b.setMessage(Component.literal("FPS máximos: " + (next >= 260 ? "Sin límite" : next)));
-                }
-        ).bounds(colR, y + step * 2, 150, 20).build());
+        int curFps = options.framerateLimit().get();
+        this.addRenderableWidget(new LuminaSlider(
+                colR, y + step * 2, 150, 20,
+                LuminaSlider.fromInt(curFps / 10, 1, 26),
+                v -> {
+                    int fpsVal = LuminaSlider.toInt(v, 1, 26) * 10;
+                    return "FPS máximos: " + (fpsVal >= 260 ? "Sin límite" : fpsVal);
+                },
+                v -> options.framerateLimit().set(LuminaSlider.toInt(v, 1, 26) * 10)
+        ));
 
-        // Row 4: Tamaño de interfaz | Sombras de entidades
+        // Row 4: Tamaño de interfaz (Toggle) | Sombras de entidades (Toggle)
         int guiScale = options.guiScale().get();
         this.addRenderableWidget(Button.builder(
                 Component.literal("Tamaño de interfaz: " + (guiScale == 0 ? "Auto" : guiScale)),
@@ -139,17 +131,18 @@ public final class LuminaVideoSettingsScreen extends Screen {
                 }
         ).bounds(colR, y + step * 3, 150, 20).build());
 
-        // Row 5: Brillo | Dynamic Lights (NO / Rápidos / Detallados)
-        double gamma = options.gamma().get();
-        this.addRenderableWidget(Button.builder(
-                Component.literal("Brillo: " + (gamma <= 0.1 ? "Oscuro" : (gamma >= 0.9 ? "Claro" : Math.round(gamma * 100) + "%"))),
-                b -> {
-                    double cur = options.gamma().get();
-                    double next = (cur >= 0.95) ? 0.0 : Math.min(1.0, cur + 0.25);
-                    options.gamma().set(next);
-                    b.setMessage(Component.literal("Brillo: " + (next <= 0.1 ? "Oscuro" : (next >= 0.9 ? "Claro" : Math.round(next * 100) + "%"))));
-                }
-        ).bounds(colL, y + step * 4, 150, 20).build());
+        // Row 5: Brillo (Slider) | Dynamic Lights (Toggle)
+        this.addRenderableWidget(new LuminaSlider(
+                colL, y + step * 4, 150, 20,
+                options.gamma().get(),
+                v -> {
+                    int pct = (int) Math.round(v * 100.0);
+                    if (pct <= 0) return "Brillo: Oscuro";
+                    if (pct >= 100) return "Brillo: Claro";
+                    return "Brillo: +" + pct + "%";
+                },
+                v -> options.gamma().set(v)
+        ));
 
         this.addRenderableWidget(Button.builder(
                 Component.literal("Dynamic Lights: " + cfg.dynamicLights.label),

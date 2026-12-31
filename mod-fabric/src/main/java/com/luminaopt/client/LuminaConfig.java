@@ -55,6 +55,12 @@ public final class LuminaConfig {
 
     // Details
     public QualityLevel treesQuality = QualityLevel.FANCY;
+    public int cloudHeightPct = 0;        // 0 = NO, 1..100%
+    public int cloudDistance = 64;        // 2..128 chunks
+    public int weatherRadius = 10;        // 3..10
+    public int chunkFadeMs = 750;         // 0..2000 ms (0.75s)
+    public int entityDistancePct = 100;   // 50..500%
+    public int biomeBlend = 0;            // 0 = NO, 1..7 (3x3..15x15)
     public boolean skyEnabled = true;
     public boolean sunMoonEnabled = true;
     public boolean starsEnabled = true;
@@ -64,6 +70,11 @@ public final class LuminaConfig {
     public boolean waterSplashEffects = true;
 
     // Quality
+    public int mipmapLevel = 4;           // 0..4 (Maximum)
+    public int anisotropicFilter = 0;     // 0, 2, 4, 8, 16
+    public int antiAliasing = 0;          // 0, 2, 4, 6, 8, 12, 16
+    public int distortionPct = 100;       // 0..100%
+    public int fovEffectPct = 100;        // 0..100%
     public boolean emissiveTextures = true;
     public boolean randomMobs = true;
     public boolean betterGrass = false;

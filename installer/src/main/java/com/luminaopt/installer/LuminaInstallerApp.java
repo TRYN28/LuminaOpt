@@ -104,10 +104,10 @@ public final class LuminaInstallerApp {
         });
         addRow(form, gc, 0, "Carpeta .minecraft:", dirField, browseBtn);
 
-        Set<String> versionList = new LinkedHashSet<>(List.of("26.4.1", "26.4", "26.3", "26.2", "26.1.2"));
-        versionList.addAll(InstallEngine.detectInstalledVanillaVersions(defaultDir));
-        JComboBox<String> versionBox = new JComboBox<>(versionList.toArray(new String[0]));
-        versionBox.setEditable(true);
+        // Show ONLY the exact Minecraft versions officially supported by LuminaOpt (never local snapshots/folders)
+        String[] supportedVersions = InstallEngine.SUPPORTED_VERSIONS;
+        JComboBox<String> versionBox = new JComboBox<>(supportedVersions);
+        versionBox.setEditable(false);
         addRow(form, gc, 1, "Version:", versionBox, null);
 
         JComboBox<String> loaderBox = new JComboBox<>(new String[]{

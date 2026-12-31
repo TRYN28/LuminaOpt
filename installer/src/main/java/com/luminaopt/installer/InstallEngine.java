@@ -33,7 +33,10 @@ import java.util.function.BiConsumer;
  * - Installs ONLY LuminaOpt's 100% custom standalone engine (.jar) & built-in LuminaShader.zip!
  */
 public final class InstallEngine {
-    public static final String APP_VERSION = "3.2.0";
+    public static final String APP_VERSION = "3.2.1";
+    public static final String[] SUPPORTED_VERSIONS = {
+            "26.4.1", "26.4", "26.3", "26.2", "26.1.2", "26.1.1", "26.1"
+    };
     public static final String USER_AGENT = "LuminaOpt-Installer/" + APP_VERSION + " (https://github.com/TRYN28/LuminaOpt)";
     public static final String FABRIC_LOADER_VERSION = "0.20.1";
 
@@ -146,6 +149,13 @@ public final class InstallEngine {
 
         progress.accept(55, "Registrando perfil '" + profileDisplayName + "' en launcher_profiles.json...");
         registerLauncherProfile(opts.minecraftDir(), profileKey, profileDisplayName, targetVersionId, profileGameDir);
+
+        // Clean any older LuminaOpt jars in this profile's mods/ folder so upgrades never conflict
+        try (var stream = Files.list(modsDir)) {
+            stream.filter(p -> p.getFileName().toString().toLowerCase().startsWith("luminaopt-")
+                    && p.getFileName().toString().endsWith(".jar"))
+                  .forEach(p -> { try { Files.deleteIfExists(p); } catch (IOException ignored) {} });
+        }
 
         // Extract the EXACT native mod jar for the chosen loader (Fabric / NeoForge / Forge)!
         String assetJar = switch (loaderLower) {

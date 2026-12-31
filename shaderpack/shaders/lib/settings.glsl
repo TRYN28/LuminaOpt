@@ -1,24 +1,32 @@
-// LuminaShader Shared Settings & Helpers
-// Every option below is automatically exposed in Minecraft's Shaders menu!
+// LuminaShader Ultimate Shared Settings & Noise/Shadow Helpers
 
-#define WATER_FOAM           // Animated shoreline foam where water touches sand/dirt/blocks
-#define FOAM_INTENSITY 1.0   // [0.4 0.7 1.0 1.25 1.6]
-#define WATER_WAVES          // Realistic animated surface ripples & current
-#define WAVE_SPEED 1.0       // [0.5 0.75 1.0 1.5 2.0]
-#define WATER_REFLECTIONS    // Sky & sun Fresnel reflections on water
-#define WATER_CLARITY 0.85   // [0.4 0.65 0.85 1.0]
+#define SHADOWS_ENABLED
+const int shadowMapResolution = 1024; // [512 1024 2048 4096]
+const float shadowDistance = 128.0;   // [64.0 96.0 128.0 192.0 256.0]
+#define SHADOW_SOFTNESS 2             // [1 2 3 4]
 
-#define FAKE_GI              // Lightweight pseudo-ray-traced global illumination
-#define GI_STRENGTH 1.0      // [0.5 0.75 1.0 1.35 1.7]
-#define SUN_BLOOM            // Soft atmospheric solar glow
-#define EXPOSURE 1.08        // [0.8 0.95 1.08 1.2 1.35]
-#define SATURATION 1.12      // [0.85 1.0 1.12 1.25 1.4]
+#define WATER_FOAM
+#define FOAM_INTENSITY 1.15           // [0.5 0.8 1.15 1.5]
+#define WATER_WAVES
+#define WAVE_SPEED 1.0                // [0.5 0.75 1.0 1.5 2.0]
+#define WATER_SSR
+#define WATER_CLARITY 0.85            // [0.4 0.65 0.85 1.0]
+#define UNDERWATER_FILTER
+#define LAVA_GLOW
 
-#define VOLUMETRIC_FOG       // Atmospheric distance haze (blends smoothly with 200-chunk LOD)
-#define SKY_BRIGHTNESS 1.05  // [0.8 0.95 1.05 1.2]
-#define SUN_SIZE 1.0         // [0.7 1.0 1.4 1.8]
+#define VOLUMETRIC_CLOUDS
+#define CLOUD_SPEED 1.0               // [0.4 0.7 1.0 1.5 2.2]
+#define CLOUD_DENSITY 0.52            // [0.30 0.42 0.52 0.68]
+#define VOLUMETRIC_FOG
+#define SKY_BRIGHTNESS 1.05           // [0.8 0.95 1.05 1.2]
+#define SUN_SIZE 1.0                  // [0.7 1.0 1.4 1.8]
 
-#define WAVING_FOLIAGE       // Gentle wind sway on foliage
+#define DYNAMIC_HAND_LIGHT
+#define BLOCKLIGHT_WARMTH 1.15        // [0.7 1.0 1.15 1.4]
+#define SUN_BLOOM
+#define EXPOSURE 1.08                 // [0.85 1.0 1.08 1.2]
+#define SATURATION 1.12               // [0.9 1.0 1.12 1.25]
+#define WAVING_FOLIAGE
 
 float linearizeDepth(float depth, float nearPlane, float farPlane) {
     return (2.0 * nearPlane * farPlane) / (farPlane + nearPlane - (depth * 2.0 - 1.0) * (farPlane - nearPlane));
@@ -43,7 +51,8 @@ float smoothNoise(vec2 p) {
 
 float fbm2(vec2 p) {
     float v = 0.0;
-    v += 0.60 * smoothNoise(p);
-    v += 0.40 * smoothNoise(p * 2.13 + vec2(17.1, 31.7));
+    v += 0.58 * smoothNoise(p);
+    v += 0.28 * smoothNoise(p * 2.07 + vec2(17.1, 31.7));
+    v += 0.14 * smoothNoise(p * 4.19 + vec2(43.2, 11.9));
     return v;
 }

@@ -1,30 +1,34 @@
-# LuminaShader - Spanish (ES)
-profile.IGPU_TURBO=Sin GPU Dedicada (iGPU Turbo / 144 FPS)
-profile.BALANCED=Equilibrado (Calidad + Rendimiento)
-profile.ULTRA_RT=Ultra Pseudo-RT (GPU Dedicada)
+profile.LOW_144FPS=Rendimiento 144 FPS (Sombras 512)
+profile.MEDIUM=Medio (Sombras 1024 + SSR)
+profile.HIGH=Alto (Sombras 2048 + SSR)
+profile.ULTRA=Ultra (Sombras 4096 + SSR)
 
-screen.WATER=Agua y Espuma en Orillas
-screen.LIGHTING=Iluminacion y Pseudo-RT
-screen.SKY_AND_FOG=Sol, Cielo y Niebla (200 Chunks)
-screen.PERFORMANCE=Optimizacion y Rendimiento
+screen.SHADOWS=Sombras (Calidad y Resolucion)
+screen.WATER_AND_LAVA=Agua, Lava, Espuma y Buceo
+screen.SKY_AND_CLOUDS=Cielo, Sol y Nubes en Movimiento
+screen.LIGHTING=Iluminacion, Antorchas y Bloom
 
-option.WATER_FOAM=Espuma en Orillas (Playas/Tierra)
-option.WATER_FOAM.comment=Genera espuma animada donde el agua choca contra la arena, tierra o bloques.
+option.SHADOWS_ENABLED=Sombras Reales
+option.shadowMapResolution=Resolucion de Sombras
+option.SHADOW_SOFTNESS=Suavizado de Sombras
+option.SHADOW_DISTANCE=Distancia de Sombras
+option.WATER_FOAM=Espuma en Orillas (Playas/Mares)
 option.FOAM_INTENSITY=Intensidad de Espuma
 option.WATER_WAVES=Ondas y Corriente Realista
-option.WAVE_SPEED=Velocidad de Corriente
-option.WATER_REFLECTIONS=Reflejos del Cielo en Agua
+option.WAVE_SPEED=Velocidad del Agua
+option.WATER_SSR=Reflejos en Agua
 option.WATER_CLARITY=Claridad del Agua
-
-option.FAKE_GI=Iluminacion Global (Pseudo-RT)
-option.FAKE_GI.comment=Simula rebotes de luz solar y ambiental con minimo costo de GPU.
-option.GI_STRENGTH=Intensidad de Iluminacion Global
+option.UNDERWATER_FILTER=Filtro Suave al Bucear (Azulito)
+option.LAVA_GLOW=Lava Realista Animada
+option.VOLUMETRIC_CLOUDS=Nubes Volumetricas en Movimiento
+option.CLOUD_SPEED=Velocidad de Nubes
+option.CLOUD_DENSITY=Densidad de Nubes
+option.DYNAMIC_HAND_LIGHT=Iluminacion Dinamica en Mano
+option.BLOCKLIGHT_WARMTH=Calidez de Antorchas y Bloques
 option.SUN_BLOOM=Resplandor Solar (Bloom)
 option.EXPOSURE=Exposicion
-option.SATURATION=Saturacion de Color
-
-option.VOLUMETRIC_FOG=Niebla Atmosferica (LOD 200 Chunks)
+option.SATURATION=Saturacion
+option.VOLUMETRIC_FOG=Niebla Atmosferica
 option.SKY_BRIGHTNESS=Brillo del Cielo
 option.SUN_SIZE=Tamano del Sol
-
 option.WAVING_FOLIAGE=Movimiento de Hojas y Pasto

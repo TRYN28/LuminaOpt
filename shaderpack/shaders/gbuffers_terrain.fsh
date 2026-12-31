@@ -3,11 +3,17 @@
 
 uniform sampler2D lightmap;
 uniform sampler2D gtexture;
+uniform sampler2DShadow shadowtex0;
 uniform vec3 sunPosition;
-uniform vec3 upPosition;
+uniform vec3 cameraPosition;
 uniform mat4 gbufferModelViewInverse;
+uniform mat4 shadowModelView;
+uniform mat4 shadowProjection;
+uniform float frameTimeCounter;
 uniform float alphaTestRef;
 uniform float rainStrength;
+uniform int heldBlockLightValue;
+uniform int heldBlockLightValue2;
 
 in vec2 lmcoord;
 in vec2 texcoord;
@@ -19,37 +25,82 @@ in vec3 viewPos;
 layout(location = 0) out vec4 fragColor;
 layout(location = 1) out vec4 fragNormalData;
 
+float sampleShadowPCF(vec3 worldPosRel) {
+    #ifndef SHADOWS_ENABLED
+    return 1.0;
+    #else
+    vec4 shadowPos = shadowProjection * (shadowModelView * vec4(worldPosRel, 1.0));
+    float dist = length(shadowPos.xy);
+    float distort = (1.0 - 0.85) + dist * 0.85;
+    shadowPos.xy /= distort;
+    vec3 sc = shadowPos.xyz * 0.5 + 0.5;
+    if (sc.x < 0.0 || sc.x > 1.0 || sc.y < 0.0 || sc.y > 1.0 || sc.z > 1.0) return 1.0;
+
+    float bias = 0.0012;
+    float sum = 0.0;
+    float texel = 1.0 / float(shadowMapResolution);
+    int r = SHADOW_SOFTNESS;
+    int count = 0;
+    for (int x = -1; x <= 1; x++) {
+        for (int y = -1; y <= 1; y++) {
+            sum += texture(shadowtex0, vec3(sc.xy + vec2(x, y) * texel * float(r), sc.z - bias));
+            count++;
+        }
+    }
+    return sum / float(count);
+    #endif
+}
+
 void main() {
     vec4 color = texture(gtexture, texcoord) * glcolor;
-    if (color.a < alphaTestRef) {
-        discard;
-    }
+    if (color.a < alphaTestRef) discard;
 
     vec3 light = texture(lightmap, lmcoord).rgb;
+    vec3 worldPosRel = (gbufferModelViewInverse * vec4(viewPos, 1.0)).xyz;
+    vec3 worldPos = worldPosRel + cameraPosition;
 
-    // Directional Sunlight + Sky Ambient Bounce (Pseudo-RT foundation)
+    // Realistic Animated Lava (detected by strong orange/red emissive signature or block light)
+    #ifdef LAVA_GLOW
+    bool isLava = (color.r > 0.65 && color.g < 0.55 && color.b < 0.25 && lmcoord.x > 0.85);
+    if (isLava) {
+        float flow = fbm2(worldPos.xz * 1.6 + vec2(frameTimeCounter * 0.25, -frameTimeCounter * 0.18));
+        vec3 moltenHot = vec3(1.85, 0.72, 0.12);
+        vec3 magmaCrust = vec3(0.45, 0.08, 0.02);
+        color.rgb = mix(magmaCrust, moltenHot, smoothstep(0.28, 0.72, flow));
+        fragColor = color;
+        fragNormalData = vec4(normalize(worldNormal) * 0.5 + 0.5, 1.0);
+        return;
+    }
+    #endif
+
+    // Real Shadow-Mapped Sun Lighting
     vec3 sunWorld = normalize(mat3(gbufferModelViewInverse) * sunPosition);
-    vec3 upWorld = vec3(0.0, 1.0, 0.0);
-    float sunElev = dot(sunWorld, upWorld);
-    float dayFactor = smoothstep(-0.12, 0.20, sunElev);
-    float sunsetFactor = exp(-pow(sunElev * 5.0, 2.0));
-
+    float dayFactor = smoothstep(-0.12, 0.20, sunWorld.y);
+    float sunsetFactor = exp(-pow(sunWorld.y * 5.0, 2.0));
     float nDotL = max(dot(normalize(worldNormal), sunWorld), 0.0);
-    float skyLight = lmcoord.y;
+    float shadowVis = (nDotL > 0.01 && dayFactor > 0.01) ? sampleShadowPCF(worldPosRel) : 0.0;
 
-    vec3 sunTint = mix(vec3(1.04, 0.99, 0.92), vec3(1.12, 0.72, 0.45), sunsetFactor);
-    vec3 shadowTint = mix(vec3(0.72, 0.80, 0.95), vec3(0.85, 0.85, 0.90), rainStrength);
+    vec3 sunTint = mix(vec3(1.06, 1.00, 0.92), vec3(1.18, 0.68, 0.38), sunsetFactor);
+    vec3 ambientTint = mix(vec3(0.62, 0.72, 0.92), vec3(0.80, 0.82, 0.86), rainStrength);
 
-    float directFactor = nDotL * dayFactor * skyLight * (1.0 - rainStrength * 0.65);
-    vec3 lighting = light * mix(shadowTint, sunTint * 1.18, directFactor);
+    float direct = nDotL * shadowVis * dayFactor * lmcoord.y * (1.0 - rainStrength * 0.65);
+    vec3 lighting = light * mix(ambientTint, sunTint * 1.25, direct);
 
-    // Subtle warm torchlight boost
+    // Block Light Recognition (Torches, Lanterns, Glowstone, Campfires, etc.)
     float blockLight = lmcoord.x;
-    lighting += vec3(1.0, 0.62, 0.28) * pow(blockLight, 3.0) * 0.32;
+    lighting += vec3(1.0, 0.58, 0.22) * pow(blockLight, 2.4) * 0.55 * BLOCKLIGHT_WARMTH;
+
+    // Handheld Dynamic Light (Main Hand + Left/Off Hand!)
+    #ifdef DYNAMIC_HAND_LIGHT
+    float handLum = float(max(heldBlockLightValue, heldBlockLightValue2)) / 15.0;
+    if (handLum > 0.01) {
+        float camDist = length(viewPos);
+        float handFalloff = clamp(1.0 - camDist / (14.0 * handLum), 0.0, 1.0);
+        lighting += vec3(1.0, 0.68, 0.32) * (handFalloff * handFalloff) * handLum * 0.85;
+    }
+    #endif
 
     color.rgb *= lighting;
-
     fragColor = color;
-    // Pack world normal & skylight for composite Pseudo-RT pass
-    fragNormalData = vec4(normalize(worldNormal) * 0.5 + 0.5, skyLight);
+    fragNormalData = vec4(normalize(worldNormal) * 0.5 + 0.5, lmcoord.y);
 }

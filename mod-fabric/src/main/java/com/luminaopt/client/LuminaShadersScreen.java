@@ -37,8 +37,9 @@ public final class LuminaShadersScreen extends Screen {
                 btn -> {
                     config.shadersEnabled = !config.shadersEnabled;
                     config.save();
-                    if (this.minecraft != null && this.minecraft.levelRenderer != null) {
-                        this.minecraft.levelRenderer.clearVisibleSections();
+                    if (this.minecraft != null && this.minecraft.level != null && this.minecraft.player != null) {
+                        var bp = this.minecraft.player.blockPosition();
+                        this.minecraft.level.setSectionDirtyWithNeighbors(bp.getX() >> 4, bp.getY() >> 4, bp.getZ() >> 4);
                     }
                     this.rebuildWidgets();
                 }
@@ -108,8 +109,9 @@ public final class LuminaShadersScreen extends Screen {
                 btn -> {
                     config.save();
                     LuminaOptClient.getShaderEngine().reload();
-                    if (this.minecraft != null && this.minecraft.levelRenderer != null) {
-                        this.minecraft.levelRenderer.clearVisibleSections();
+                    if (this.minecraft != null && this.minecraft.level != null && this.minecraft.player != null) {
+                        var bp = this.minecraft.player.blockPosition();
+                        this.minecraft.level.setSectionDirtyWithNeighbors(bp.getX() >> 4, bp.getY() >> 4, bp.getZ() >> 4);
                     }
                 }
         ).bounds(colRight, y + row * 3 + 6, 150, 20).build());

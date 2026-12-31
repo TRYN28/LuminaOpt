@@ -69,8 +69,11 @@ public final class LuminaDynamicLights {
     }
 
     private static void refreshChunkLight(Minecraft client) {
-        if (client.levelRenderer != null) {
-            client.levelRenderer.clearVisibleSections();
+        if (client.level != null && client.player != null) {
+            BlockPos bp = client.player.blockPosition();
+            // ONLY mark the player's local 16x16x16 section + neighbors dirty for smooth light rebuild!
+            // NEVER call clearVisibleSections() (which hides the entire world!).
+            client.level.setSectionDirtyWithNeighbors(bp.getX() >> 4, bp.getY() >> 4, bp.getZ() >> 4);
         }
     }
 

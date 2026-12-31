@@ -119,7 +119,7 @@ public final class LuminaShadersScreen extends Screen {
                 Component.literal("Listo"),
                 btn -> {
                     config.save();
-                    if (this.minecraft != null) this.minecraft.setScreenAndShow(parent);
+                    if (this.minecraft != null) this.minecraft.gui.setScreen(parent);
                 }
         ).bounds(this.width / 2 - 100, this.height - 32, 200, 20).build());
     }
@@ -127,6 +127,6 @@ public final class LuminaShadersScreen extends Screen {
     @Override
     public void onClose() {
         config.save();
-        if (this.minecraft != null) this.minecraft.setScreenAndShow(parent);
+        if (this.minecraft != null) this.minecraft.gui.setScreen(parent);
     }
 }

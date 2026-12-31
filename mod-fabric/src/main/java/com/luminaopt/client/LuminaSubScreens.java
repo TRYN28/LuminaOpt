@@ -61,7 +61,7 @@ public final class LuminaSubScreens {
             @Override
             public void onClose() {
                 cfg.save();
-                if (this.minecraft != null) this.minecraft.setScreenAndShow(parent);
+                if (this.minecraft != null) this.minecraft.gui.setScreen(parent);
             }
         };
     }

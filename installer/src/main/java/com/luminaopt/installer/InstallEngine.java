@@ -33,7 +33,7 @@ import java.util.function.BiConsumer;
  * - Installs ONLY LuminaOpt's 100% custom standalone engine (.jar) & built-in LuminaShader.zip!
  */
 public final class InstallEngine {
-    public static final String APP_VERSION = "3.1.0";
+    public static final String APP_VERSION = "3.2.0";
     public static final String USER_AGENT = "LuminaOpt-Installer/" + APP_VERSION + " (https://github.com/TRYN28/LuminaOpt)";
     public static final String FABRIC_LOADER_VERSION = "0.20.1";
 

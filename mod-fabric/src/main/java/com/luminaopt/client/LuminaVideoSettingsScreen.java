@@ -199,7 +199,7 @@ public final class LuminaVideoSettingsScreen extends Screen {
                 b -> {
                     if (this.minecraft != null) {
                         bypassRedirectOnce = true;
-                        this.minecraft.setScreenAndShow(new VideoSettingsScreen(this, this.minecraft, this.options));
+                        this.minecraft.gui.setScreen(new VideoSettingsScreen(this, this.minecraft, this.options));
                     }
                 }
         ).bounds(colL, y + step * 8, 150, 20).build());
@@ -217,13 +217,13 @@ public final class LuminaVideoSettingsScreen extends Screen {
     }
 
     private void open(Screen screen) {
-        if (this.minecraft != null) this.minecraft.setScreenAndShow(screen);
+        if (this.minecraft != null) this.minecraft.gui.setScreen(screen);
     }
 
     @Override
     public void onClose() {
         cfg.save();
         options.save();
-        if (this.minecraft != null) this.minecraft.setScreenAndShow(parent);
+        if (this.minecraft != null) this.minecraft.gui.setScreen(parent);
     }
 }

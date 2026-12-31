@@ -20,15 +20,19 @@ import java.util.Map;
 import java.util.function.BiConsumer;
 
 /**
- * LuminaOpt 2.0 Standalone Installation Engine (ZERO third-party mods!):
+ * LuminaOpt 2.1 Standalone Installation Engine (ZERO third-party optimization mods!):
  * - Auto-detects .minecraft across Windows/macOS/Linux
+ * - Detects if Official Minecraft Launcher is currently running (prevents launcher_profiles.json overwrite!)
  * - Validates vanilla version installation (OptiFine-style requirement)
- * - Creates a standalone launcher profile preserving Realms & official auth
- * - Installs ONLY LuminaOpt's 100% custom standalone engine (.jar) & built-in LuminaShader.zip
- * - Zero Modrinth downloads, zero external modpack dependencies!
+ * - Installs the chosen Mod Loader automatically:
+ *     * Fabric   -> Official Fabric Meta profile JSON (LuminaOpt-<mc>-fabric)
+ *     * NeoForge -> Downloads & runs official NeoForge installer silently, registers LuminaOpt profile
+ *     * Forge    -> Downloads & runs official Forge installer silently, registers LuminaOpt profile
+ * - Preserves Minecraft Realms & official launcher profile format (version 6)
+ * - Installs ONLY LuminaOpt's 100% custom standalone engine (.jar) & built-in LuminaShader.zip!
  */
 public final class InstallEngine {
-    public static final String APP_VERSION = "2.0.0";
+    public static final String APP_VERSION = "2.1.0";
     public static final String USER_AGENT = "LuminaOpt-Installer/" + APP_VERSION + " (https://github.com/TRYN28/LuminaOpt)";
     public static final String FABRIC_LOADER_VERSION = "0.20.1";
 
@@ -43,7 +47,7 @@ public final class InstallEngine {
     ) {}
 
     private final HttpClient http = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(15))
+            .connectTimeout(Duration.ofSeconds(20))
             .followRedirects(HttpClient.Redirect.NORMAL)
             .build();
 
@@ -60,6 +64,17 @@ public final class InstallEngine {
             return Path.of(home, "Library", "Application Support", "minecraft");
         } else {
             return Path.of(home, ".minecraft");
+        }
+    }
+
+    public static boolean isOfficialLauncherRunning() {
+        try {
+            return ProcessHandle.allProcesses().anyMatch(ph -> {
+                String cmd = ph.info().command().orElse("").toLowerCase();
+                return cmd.endsWith("minecraft.exe") || cmd.endsWith("minecraftlauncher.exe");
+            });
+        } catch (Throwable ignored) {
+            return false;
         }
     }
 
@@ -88,7 +103,7 @@ public final class InstallEngine {
     }
 
     public void install(InstallOptions opts, BiConsumer<Integer, String> progress) throws Exception {
-        progress.accept(10, "Verificando carpeta .minecraft: " + opts.minecraftDir());
+        progress.accept(5, "Verificando carpeta .minecraft: " + opts.minecraftDir());
         if (!Files.isDirectory(opts.minecraftDir())) {
             throw new IllegalStateException("No se encontro la carpeta .minecraft en: " + opts.minecraftDir());
         }
@@ -101,51 +116,52 @@ public final class InstallEngine {
             );
         }
 
-        String profileId = "LuminaOpt-" + opts.mcVersion();
-        Path profileGameDir;
-        Path modsDir;
-        Path shaderDir;
-        Path configDir;
+        String loaderLower = opts.loader().toLowerCase();
+        String profileKey = "LuminaOpt-" + opts.mcVersion() + "-" + loaderLower;
+        String profileDisplayName = "LuminaOpt " + opts.mcVersion() + " (" + opts.loader().toUpperCase() + ")";
+        Path profileGameDir = opts.minecraftDir().resolve("luminaopt-profiles").resolve(profileKey);
+        Path modsDir = profileGameDir.resolve("mods");
+        Path shaderDir = profileGameDir.resolve("shaderpacks");
+        Path configDir = profileGameDir.resolve("config");
+        Files.createDirectories(modsDir);
+        Files.createDirectories(shaderDir);
+        Files.createDirectories(configDir);
 
-        if ("fabric".equalsIgnoreCase(opts.loader())) {
-            profileGameDir = opts.minecraftDir().resolve("luminaopt-profiles").resolve(profileId);
-            modsDir = profileGameDir.resolve("mods");
-            shaderDir = profileGameDir.resolve("shaderpacks");
-            configDir = profileGameDir.resolve("config");
-            Files.createDirectories(modsDir);
-            Files.createDirectories(shaderDir);
-            Files.createDirectories(configDir);
-
-            progress.accept(30, "Creando perfil directo LuminaOpt-" + opts.mcVersion() + " (Realms compatible)...");
-            installStandaloneProfile(opts.minecraftDir(), profileId, profileGameDir, opts.mcVersion());
-        } else {
-            modsDir = opts.minecraftDir().resolve("mods");
-            shaderDir = opts.minecraftDir().resolve("shaderpacks");
-            configDir = opts.minecraftDir().resolve("config");
-            Files.createDirectories(modsDir);
-            Files.createDirectories(shaderDir);
-            Files.createDirectories(configDir);
-            progress.accept(30, "Preparando instalacion directa para " + opts.loader().toUpperCase() + "...");
+        String targetVersionId;
+        switch (loaderLower) {
+            case "neoforge" -> {
+                progress.accept(20, "Instalando NeoForge oficial para Minecraft " + opts.mcVersion() + "...");
+                targetVersionId = installNeoForgeLoader(opts.minecraftDir(), opts.mcVersion(), progress);
+            }
+            case "forge" -> {
+                progress.accept(20, "Instalando Forge oficial para Minecraft " + opts.mcVersion() + "...");
+                targetVersionId = installForgeLoader(opts.minecraftDir(), opts.mcVersion(), progress);
+            }
+            default -> {
+                progress.accept(20, "Creando version directa LuminaOpt-" + opts.mcVersion() + "-fabric (Realms compatible)...");
+                targetVersionId = installFabricVersionJson(opts.minecraftDir(), profileKey, opts.mcVersion());
+            }
         }
 
+        progress.accept(55, "Registrando perfil '" + profileDisplayName + "' en launcher_profiles.json...");
+        registerLauncherProfile(opts.minecraftDir(), profileKey, profileDisplayName, targetVersionId, profileGameDir);
+
         // Extract ONLY our 100% custom standalone LuminaOpt engine jar (ZERO third-party mods!)
-        progress.accept(55, "Instalando motor propio LuminaOpt 2.0 (100% desde cero, cero mods de terceros)...");
+        progress.accept(70, "Instalando motor propio LuminaOpt " + APP_VERSION + " (100%% desde cero, cero mods de terceros)...");
         extractResource("/assets/luminaopt-standalone.jar", modsDir.resolve("luminaopt-" + APP_VERSION + "+" + opts.mcVersion() + ".jar"));
 
-        // Extract built-in LuminaShader.zip into shaderpacks/
-        progress.accept(75, "Instalando shaderpack propio LuminaShader.zip (agua realista + espuma en orillas)...");
+        // Extract built-in LuminaShader.zip
+        progress.accept(82, "Instalando shaderpack propio LuminaShader.zip (OpenGL + Vulkan)...");
         extractResource("/assets/LuminaShader.zip", shaderDir.resolve("LuminaShader.zip"));
         Path rootShaderDir = opts.minecraftDir().resolve("shaderpacks");
         Files.createDirectories(rootShaderDir);
-        if (!shaderDir.equals(rootShaderDir)) {
-            extractResource("/assets/LuminaShader.zip", rootShaderDir.resolve("LuminaShader.zip"));
-        }
+        extractResource("/assets/LuminaShader.zip", rootShaderDir.resolve("LuminaShader.zip"));
 
         // Write LuminaOpt standalone configuration
-        progress.accept(90, "Guardando configuracion LuminaOpt (" + opts.hardwarePreset() + ", " + opts.lodChunkDistance() + " Chunks LOD)...");
+        progress.accept(92, "Guardando configuracion LuminaOpt (" + opts.backend() + ", " + opts.hardwarePreset() + ", " + opts.lodChunkDistance() + " Chunks LOD)...");
         writeLuminaConfig(configDir, opts);
 
-        progress.accept(100, "Instalacion 100% standalone completada! Sin mods de terceros. Abre tu Minecraft Launcher y elige '" + profileId + "'.");
+        progress.accept(100, "Instalacion completada! Abre tu Minecraft Launcher y elige '" + profileDisplayName + "' (version: " + targetVersionId + ").");
     }
 
     public void extractOnly(Path targetDir, BiConsumer<Integer, String> progress) throws IOException {
@@ -158,7 +174,7 @@ public final class InstallEngine {
     }
 
     @SuppressWarnings("unchecked")
-    private void installStandaloneProfile(Path mcDir, String profileId, Path profileGameDir, String mcVersion) throws Exception {
+    private String installFabricVersionJson(Path mcDir, String versionId, String mcVersion) throws Exception {
         String url = "https://meta.fabricmc.net/v2/versions/loader/" +
                 URLEncoder.encode(mcVersion, StandardCharsets.UTF_8) + "/" +
                 FABRIC_LOADER_VERSION + "/profile/json";
@@ -167,16 +183,114 @@ public final class InstallEngine {
                 .GET().build();
         HttpResponse<String> resp = http.send(req, HttpResponse.BodyHandlers.ofString());
         if (resp.statusCode() != 200) {
-            throw new IOException("No se pudo obtener el manifiesto del cargador para Minecraft " + mcVersion + " (HTTP " + resp.statusCode() + ")");
+            throw new IOException("No se pudo obtener el perfil base para Minecraft " + mcVersion + " (HTTP " + resp.statusCode() + ")");
         }
 
         Map<String, Object> profileJson = (Map<String, Object>) MiniJson.parse(resp.body());
-        profileJson.put("id", profileId);
+        profileJson.put("id", versionId);
 
-        Path versionDir = mcDir.resolve("versions").resolve(profileId);
+        Path versionDir = mcDir.resolve("versions").resolve(versionId);
         Files.createDirectories(versionDir);
-        Files.writeString(versionDir.resolve(profileId + ".json"), MiniJson.stringify(profileJson), StandardCharsets.UTF_8);
+        Files.writeString(versionDir.resolve(versionId + ".json"), MiniJson.stringify(profileJson), StandardCharsets.UTF_8);
+        return versionId;
+    }
 
+    @SuppressWarnings("unchecked")
+    private String installNeoForgeLoader(Path mcDir, String mcVersion, BiConsumer<Integer, String> progress) throws Exception {
+        // Resolve latest NeoForge version matching mcVersion (e.g. 26.4.1 -> 26.4.1.x)
+        HttpRequest req = HttpRequest.newBuilder(URI.create("https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/neoforge"))
+                .header("User-Agent", USER_AGENT).GET().build();
+        HttpResponse<String> resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+        if (resp.statusCode() != 200) {
+            throw new IOException("No se pudo consultar NeoForge Maven (HTTP " + resp.statusCode() + ")");
+        }
+        Map<String, Object> data = (Map<String, Object>) MiniJson.parse(resp.body());
+        List<Object> versions = (List<Object>) data.get("versions");
+        String prefix = mcVersion.startsWith("1.") ? mcVersion.substring(2) + "." : mcVersion + ".";
+        String latestNf = null;
+        for (Object v : versions) {
+            String s = String.valueOf(v);
+            if (s.startsWith(prefix)) latestNf = s;
+        }
+        if (latestNf == null) {
+            throw new IllegalStateException("NeoForge aun no tiene version publicada para Minecraft " + mcVersion);
+        }
+
+        String versionId = "neoforge-" + latestNf;
+        if (Files.exists(mcDir.resolve("versions").resolve(versionId).resolve(versionId + ".json"))) {
+            progress.accept(45, "NeoForge " + latestNf + " ya estaba instalado, reutilizando...");
+            return versionId;
+        }
+
+        String dlUrl = "https://maven.neoforged.net/releases/net/neoforged/neoforge/" + latestNf + "/neoforge-" + latestNf + "-installer.jar";
+        Path tempInstaller = Files.createTempFile("lumina-neoforge-", ".jar");
+        try {
+            progress.accept(30, "Descargando instalador oficial NeoForge " + latestNf + "...");
+            HttpResponse<Path> dl = http.send(HttpRequest.newBuilder(URI.create(dlUrl)).header("User-Agent", USER_AGENT).GET().build(),
+                    HttpResponse.BodyHandlers.ofFile(tempInstaller));
+            if (dl.statusCode() != 200) throw new IOException("Error descargando NeoForge (HTTP " + dl.statusCode() + ")");
+
+            progress.accept(42, "Ejecutando instalador NeoForge en segundo plano...");
+            runLoaderInstaller(tempInstaller, mcDir);
+        } finally {
+            Files.deleteIfExists(tempInstaller);
+        }
+        return versionId;
+    }
+
+    @SuppressWarnings("unchecked")
+    private String installForgeLoader(Path mcDir, String mcVersion, BiConsumer<Integer, String> progress) throws Exception {
+        HttpRequest req = HttpRequest.newBuilder(URI.create("https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json"))
+                .header("User-Agent", USER_AGENT).GET().build();
+        HttpResponse<String> resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+        if (resp.statusCode() != 200) {
+            throw new IOException("No se pudo consultar Forge promotions (HTTP " + resp.statusCode() + ")");
+        }
+        Map<String, Object> data = (Map<String, Object>) MiniJson.parse(resp.body());
+        Map<String, Object> promos = (Map<String, Object>) data.get("promos");
+        Object fv = promos.get(mcVersion + "-recommended");
+        if (fv == null) fv = promos.get(mcVersion + "-latest");
+        if (fv == null) {
+            throw new IllegalStateException("Forge aun no tiene version publicada para Minecraft " + mcVersion);
+        }
+
+        String forgeVer = String.valueOf(fv);
+        String versionId = mcVersion + "-forge-" + forgeVer;
+        if (Files.exists(mcDir.resolve("versions").resolve(versionId).resolve(versionId + ".json"))) {
+            progress.accept(45, "Forge " + forgeVer + " ya estaba instalado, reutilizando...");
+            return versionId;
+        }
+
+        String dlUrl = "https://maven.minecraftforge.net/net/minecraftforge/forge/" + mcVersion + "-" + forgeVer + "/forge-" + mcVersion + "-" + forgeVer + "-installer.jar";
+        Path tempInstaller = Files.createTempFile("lumina-forge-", ".jar");
+        try {
+            progress.accept(30, "Descargando instalador oficial Forge " + forgeVer + "...");
+            HttpResponse<Path> dl = http.send(HttpRequest.newBuilder(URI.create(dlUrl)).header("User-Agent", USER_AGENT).GET().build(),
+                    HttpResponse.BodyHandlers.ofFile(tempInstaller));
+            if (dl.statusCode() != 200) throw new IOException("Error descargando Forge (HTTP " + dl.statusCode() + ")");
+
+            progress.accept(42, "Ejecutando instalador Forge en segundo plano...");
+            runLoaderInstaller(tempInstaller, mcDir);
+        } finally {
+            Files.deleteIfExists(tempInstaller);
+        }
+        return versionId;
+    }
+
+    private void runLoaderInstaller(Path installerJar, Path mcDir) throws Exception {
+        String javaBin = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+        ProcessBuilder pb = new ProcessBuilder(javaBin, "-jar", installerJar.toAbsolutePath().toString(), "--installClient", mcDir.toAbsolutePath().toString());
+        pb.redirectErrorStream(true);
+        Process p = pb.start();
+        String output = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        int code = p.waitFor();
+        if (code != 0) {
+            throw new IOException("El instalador del loader devolvio codigo " + code + ":\n" + output);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private void registerLauncherProfile(Path mcDir, String profileKey, String displayName, String versionId, Path profileGameDir) throws IOException {
         Path launcherProfiles = mcDir.resolve("launcher_profiles.json");
         Map<String, Object> root;
         if (Files.exists(launcherProfiles)) {
@@ -185,19 +299,20 @@ public final class InstallEngine {
             root = (parsed instanceof Map<?, ?> m) ? (Map<String, Object>) m : new LinkedHashMap<>();
         } else {
             root = new LinkedHashMap<>();
-            root.put("version", 3);
+            root.put("version", 6);
         }
 
         Map<String, Object> profiles = (Map<String, Object>) root.computeIfAbsent("profiles", k -> new LinkedHashMap<String, Object>());
+        String nowIso = Instant.now().toString();
         Map<String, Object> entry = new LinkedHashMap<>();
-        entry.put("name", "LuminaOpt " + mcVersion);
-        entry.put("type", "custom");
-        entry.put("created", Instant.now().toString());
-        entry.put("lastUsed", Instant.now().toString());
-        entry.put("lastVersionId", profileId);
+        entry.put("created", nowIso);
         entry.put("gameDir", profileGameDir.toAbsolutePath().toString());
         entry.put("icon", "Emerald_Block");
-        profiles.put(profileId, entry);
+        entry.put("lastUsed", nowIso);
+        entry.put("lastVersionId", versionId);
+        entry.put("name", displayName);
+        entry.put("type", "custom");
+        profiles.put(profileKey, entry);
 
         Files.writeString(launcherProfiles, MiniJson.stringify(root), StandardCharsets.UTF_8);
     }
@@ -205,7 +320,7 @@ public final class InstallEngine {
     private void writeLuminaConfig(Path configDir, InstallOptions opts) throws IOException {
         boolean isIgpu = "IGPU_TURBO".equals(opts.hardwarePreset());
         String cfg = """
-                # LuminaOpt 2.0 Standalone Configuration (100%% Custom Engine)
+                # LuminaOpt 2.1 Standalone Configuration (100%% Custom Engine - OpenGL + Vulkan)
                 profile=%s
                 backend=%s
                 fastMath=true

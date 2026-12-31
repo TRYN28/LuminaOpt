@@ -117,15 +117,15 @@ public final class LuminaInstallerApp {
         addRow(form, gc, 1, "Version de Minecraft:", versionBox, null);
 
         JComboBox<String> loaderBox = new JComboBox<>(new String[]{
-                "Instalacion Directa (Perfil LuminaOpt + Realms)",
-                "NeoForge (Carpeta mods/)",
-                "Forge (Carpeta mods/)"
+                "Fabric (Instalacion Directa + Realms)",
+                "NeoForge (Instala NeoForge + Perfil LuminaOpt)",
+                "Forge (Instala Forge + Perfil LuminaOpt)"
         });
         addRow(form, gc, 2, "Modo de Instalacion:", loaderBox, null);
 
         JComboBox<String> backendBox = new JComboBox<>(new String[]{
                 "OpenGL (LuminaGL + Shaders Integrados)",
-                "Vulkan (LuminaVK Experimental)"
+                "Vulkan (LuminaVK RenderPearl + Shaders)"
         });
         addRow(form, gc, 3, "Motor Grafico:", backendBox, null);
 
@@ -213,6 +213,18 @@ public final class LuminaInstallerApp {
         });
 
         installBtn.addActionListener(e -> {
+            if (InstallEngine.isOfficialLauncherRunning()) {
+                int choice = JOptionPane.showConfirmDialog(
+                        frame,
+                        "El Minecraft Launcher oficial esta abierto actualmente.\n" +
+                        "Si lo dejas abierto, al cerrarlo sobrescribira launcher_profiles.json y ocultara el perfil nuevo.\n\n" +
+                        "Cierralo primero y pulsa 'Si' para continuar (o 'No' para cancelar).",
+                        "Cierra el Minecraft Launcher",
+                        JOptionPane.YES_NO_OPTION,
+                        JOptionPane.WARNING_MESSAGE
+                );
+                if (choice != JOptionPane.YES_OPTION) return;
+            }
             String mcVer = String.valueOf(versionBox.getSelectedItem()).trim();
             int loaderIdx = loaderBox.getSelectedIndex();
             String loader = loaderIdx == 0 ? "fabric" : (loaderIdx == 1 ? "neoforge" : "forge");

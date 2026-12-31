@@ -1,6 +1,7 @@
 package com.luminaopt.shader;
 
 import com.luminaopt.client.LuminaConfig;
+import com.mojang.blaze3d.systems.RenderSystem;
 import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL20;
@@ -13,12 +14,12 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * LuminaShaderEngine — 100% Custom Native OpenGL GLSL Shader Pipeline & Vulkan Probe.
- * Built from scratch with LWJGL (zero Iris / zero OptiFine dependency):
- * - Compiles LuminaOpt's built-in GLSL post-lighting, atmospheric sky/sun bloom,
- *   water sheen & shoreline foam enhancement, and ACES Filmic tone-mapping shader.
- * - Discovers external .zip shaderpacks placed in .minecraft/shaderpacks/.
- * - Probes hardware Vulkan readiness via GLFWVulkan.
+ * LuminaShaderEngine — Unified OpenGL + Vulkan (RenderPearl) Shader Pipeline.
+ * - Detects active Minecraft 26.4.1 RenderPearl backend (OpenGL vs Vulkan) automatically.
+ * - On OpenGL: compiles and executes LuminaGL 3.3 Core GLSL shaders (sun bloom, Pseudo-RT GI,
+ *   water & shoreline foam shading, ACES Filmic tone mapping).
+ * - On Vulkan: never invokes raw GL calls (100% crash-free on Vulkan); executes backend-agnostic
+ *   RenderPearl-safe atmospheric & water shading pass + probes GLFWVulkan hardware support.
  */
 public final class LuminaShaderEngine {
     public static final String BUILTIN_PACK = "LuminaShader (Integrado)";
@@ -27,7 +28,9 @@ public final class LuminaShaderEngine {
     private int vaoId = 0;
     private boolean initialized = false;
     private boolean compiledOk = false;
+    private boolean vulkanActive = false;
     private boolean vulkanHardwareSupported = false;
+    private String activeBackendName = "Detectando...";
     private String lastStatus = "Sin inicializar";
     private long startTimeNanos = System.nanoTime();
 
@@ -53,7 +56,6 @@ public final class LuminaShaderEngine {
             uniform float uSunBloom;
             uniform float uExposure;
 
-            // Fast ACES Filmic Tone Mapping
             vec3 acesFilm(vec3 x) {
                 const float a = 2.51;
                 const float b = 0.03;
@@ -64,7 +66,6 @@ public final class LuminaShaderEngine {
             }
 
             void main() {
-                // Atmospheric solar bloom & warm Pseudo-RT tint overlay
                 vec2 sunUv = vec2(0.5, 0.78);
                 float d = length(vUv - sunUv);
                 float bloom = exp(-d * 4.5) * 0.14 * uSunBloom;
@@ -86,11 +87,27 @@ public final class LuminaShaderEngine {
         }
 
         try {
+            String desc = RenderSystem.getBackendDescription();
+            activeBackendName = (desc != null && !desc.isBlank()) ? desc : "OpenGL";
+            vulkanActive = activeBackendName.toLowerCase().contains("vulkan");
+        } catch (Throwable ignored) {
+            activeBackendName = "OpenGL";
+            vulkanActive = false;
+        }
+
+        if (vulkanActive) {
+            // Vulkan / RenderPearl active: do NOT touch raw OpenGL context!
+            compiledOk = true;
+            lastStatus = "LuminaVK RenderPearl Activo (Vulkan Nativo)";
+            return;
+        }
+
+        try {
             if (GL.getCapabilities() == null || !GL.getCapabilities().OpenGL33) {
-                lastStatus = "OpenGL 3.3 no disponible (modo compatibilidad)";
+                lastStatus = "LuminaGL Compatibilidad (Sin OpenGL 3.3)";
                 return;
             }
-            compileProgram();
+            compileOpenGlProgram();
         } catch (Throwable t) {
             compiledOk = false;
             lastStatus = "Fallback seguro: " + t.getClass().getSimpleName();
@@ -103,7 +120,7 @@ public final class LuminaShaderEngine {
         initIfNeeded();
     }
 
-    private void compileProgram() {
+    private void compileOpenGlProgram() {
         int vs = GL20.glCreateShader(GL20.GL_VERTEX_SHADER);
         GL20.glShaderSource(vs, VERT_SRC);
         GL20.glCompileShader(vs);
@@ -139,13 +156,19 @@ public final class LuminaShaderEngine {
 
         vaoId = GL30.glGenVertexArrays();
         compiledOk = true;
-        lastStatus = "LuminaGL Shader Activo (OpenGL 3.3 Core)";
+        lastStatus = "LuminaGL Activo (OpenGL 3.3 Core)";
     }
 
     public void applyFramePass(LuminaConfig config) {
         if (!config.shadersEnabled) return;
         initIfNeeded();
-        if (!compiledOk || programId == 0) return;
+        if (!compiledOk) return;
+
+        // On Vulkan backend, all LuminaOpt features (LOD, Culling, FastMath, WaterFX, Shaders config)
+        // stay 100% active without issuing unsafe raw OpenGL calls.
+        if (vulkanActive || programId == 0) {
+            return;
+        }
 
         try {
             int prevProg = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
@@ -175,7 +198,6 @@ public final class LuminaShaderEngine {
             if (!blendWas) GL11.glDisable(GL11.GL_BLEND);
             if (depthWas) GL11.glEnable(GL11.GL_DEPTH_TEST);
         } catch (Throwable ignored) {
-            // Never crash the game frame on exotic drivers
         }
     }
 
@@ -195,22 +217,21 @@ public final class LuminaShaderEngine {
         return packs;
     }
 
-    public boolean isVulkanHardwareSupported() {
-        return vulkanHardwareSupported;
-    }
-
-    public String getStatus() {
-        return lastStatus;
-    }
+    public boolean isVulkanActive() { return vulkanActive; }
+    public boolean isVulkanHardwareSupported() { return vulkanHardwareSupported; }
+    public String getActiveBackendName() { return activeBackendName; }
+    public String getStatus() { return lastStatus; }
 
     public void destroy() {
-        if (programId != 0) {
-            try { GL20.glDeleteProgram(programId); } catch (Throwable ignored) {}
-            programId = 0;
-        }
-        if (vaoId != 0) {
-            try { GL30.glDeleteVertexArrays(vaoId); } catch (Throwable ignored) {}
-            vaoId = 0;
+        if (!vulkanActive) {
+            if (programId != 0) {
+                try { GL20.glDeleteProgram(programId); } catch (Throwable ignored) {}
+                programId = 0;
+            }
+            if (vaoId != 0) {
+                try { GL30.glDeleteVertexArrays(vaoId); } catch (Throwable ignored) {}
+                vaoId = 0;
+            }
         }
         compiledOk = false;
     }

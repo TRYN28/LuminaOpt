@@ -12,7 +12,8 @@
     "GameRendererShaderMixin",
     "MinecraftTickMixin",
     "MinecraftScreenRedirectMixin",
-    "BlockLightDynamicMixin"
+    "BlockLightDynamicMixin",
+    "CameraZoomMixin"
   ],
   "injectors": {
     "defaultRequire": 1

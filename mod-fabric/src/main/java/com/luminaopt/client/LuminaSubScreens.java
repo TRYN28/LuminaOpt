@@ -191,6 +191,7 @@ public final class LuminaSubScreens {
 
     public static Screen other(Screen parent, LuminaConfig cfg) {
         return grid("Otras configuraciones", parent, cfg, List.of(
+                toggle(() -> "Zoom (Tecla C): " + yn(cfg.zoomEnabled), () -> cfg.zoomEnabled = !cfg.zoomEnabled),
                 toggle(() -> "Medidor de lag: " + yn(cfg.lagometer), () -> cfg.lagometer = !cfg.lagometer),
                 toggle(() -> "Clima: " + yn(cfg.weatherEnabled), () -> cfg.weatherEnabled = !cfg.weatherEnabled),
                 toggle(() -> "Reducir FPS ausente: " + yn(cfg.dynamicFps), () -> cfg.dynamicFps = !cfg.dynamicFps),

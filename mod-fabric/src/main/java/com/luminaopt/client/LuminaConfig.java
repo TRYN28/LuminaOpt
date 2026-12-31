@@ -114,6 +114,7 @@ public final class LuminaConfig {
     public boolean qiMemory = false;
 
     // Other
+    public boolean zoomEnabled = true;
     public boolean lagometer = false;
     public boolean weatherEnabled = true;
     public boolean dynamicFps = true;
@@ -152,7 +153,7 @@ public final class LuminaConfig {
         renderRegions = fastRender = smartAnimations = fastMath = occlusionCulling = particleCulling = true;
         smoothFps = false;
         quickInfoEnabled = false;
-        weatherEnabled = dynamicFps = true;
+        weatherEnabled = dynamicFps = zoomEnabled = true;
         save();
     }
 
@@ -183,6 +184,7 @@ public final class LuminaConfig {
             occlusionCulling = Boolean.parseBoolean(p.getProperty("occlusionCulling", "true"));
             particleCulling = Boolean.parseBoolean(p.getProperty("particleCulling", "true"));
             dynamicFps = Boolean.parseBoolean(p.getProperty("dynamicFps", "true"));
+            zoomEnabled = Boolean.parseBoolean(p.getProperty("zoomEnabled", "true"));
             quickInfoEnabled = Boolean.parseBoolean(p.getProperty("quickInfoEnabled", "false"));
         } catch (Exception ignored) {}
     }
@@ -207,6 +209,7 @@ public final class LuminaConfig {
         p.setProperty("occlusionCulling", Boolean.toString(occlusionCulling));
         p.setProperty("particleCulling", Boolean.toString(particleCulling));
         p.setProperty("dynamicFps", Boolean.toString(dynamicFps));
+        p.setProperty("zoomEnabled", Boolean.toString(zoomEnabled));
         p.setProperty("quickInfoEnabled", Boolean.toString(quickInfoEnabled));
         try {
             Files.createDirectories(configFile.getParent());

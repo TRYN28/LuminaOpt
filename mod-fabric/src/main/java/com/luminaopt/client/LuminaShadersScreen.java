@@ -37,6 +37,9 @@ public final class LuminaShadersScreen extends Screen {
                 btn -> {
                     config.shadersEnabled = !config.shadersEnabled;
                     config.save();
+                    if (this.minecraft != null && this.minecraft.levelRenderer != null) {
+                        this.minecraft.levelRenderer.clearVisibleSections();
+                    }
                     this.rebuildWidgets();
                 }
         ).bounds(colLeft, y, 150, 20).build());
@@ -101,10 +104,13 @@ public final class LuminaShadersScreen extends Screen {
         ).bounds(colLeft, y + row * 3 + 6, 150, 20).build());
 
         this.addRenderableWidget(Button.builder(
-                Component.literal("Recargar Shaders GLSL"),
+                Component.literal("Recargar Shaders"),
                 btn -> {
                     config.save();
                     LuminaOptClient.getShaderEngine().reload();
+                    if (this.minecraft != null && this.minecraft.levelRenderer != null) {
+                        this.minecraft.levelRenderer.clearVisibleSections();
+                    }
                 }
         ).bounds(colRight, y + row * 3 + 6, 150, 20).build());
 

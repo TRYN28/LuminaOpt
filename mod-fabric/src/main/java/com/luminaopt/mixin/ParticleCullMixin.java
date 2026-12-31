@@ -2,7 +2,6 @@ package com.luminaopt.mixin;
 
 import com.luminaopt.client.LuminaConfig;
 import com.luminaopt.client.LuminaOptClient;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.particle.Particle;
 import net.minecraft.client.particle.ParticleEngine;
 import org.spongepowered.asm.mixin.Mixin;
@@ -19,15 +18,12 @@ public final class ParticleCullMixin {
         LuminaConfig cfg = LuminaOptClient.getConfig();
         if (!cfg.particleCulling) return;
 
-        // Always keep water splash & bubble particles!
+        // Always keep water splash, bubble, and shoreline foam particles!
         String cls = particle.getClass().getSimpleName();
-        if (cls.contains("Splash") || cls.contains("Bubble") || cls.contains("Water")) return;
+        if (cls.contains("Splash") || cls.contains("Bubble") || cls.contains("Water") || cls.contains("Cloud")) return;
 
-        // On iGPU Turbo profile, skip 50% of non-essential background particles to keep 144 FPS steady
-        if (cfg.profile == LuminaConfig.HardwareProfile.IGPU_TURBO) {
-            if ((++lumina$particleSkipCounter & 1) == 0) {
-                ci.cancel();
-            }
+        if (cfg.preset == LuminaConfig.Preset.FAST && (++lumina$particleSkipCounter & 1) == 0) {
+            ci.cancel();
         }
     }
 }

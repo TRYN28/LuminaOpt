@@ -8,49 +8,43 @@ import java.nio.file.Path;
 import java.util.Properties;
 
 /**
- * 100% Standalone LuminaOpt Configuration (Zero External Dependencies).
+ * Complete OptiFine-style configuration for LuminaOpt 3.0 (100% Standalone).
  */
 public final class LuminaConfig {
-    public enum HardwareProfile {
-        IGPU_TURBO("Sin GPU Dedicada (iGPU 144 FPS)"),
-        BALANCED("Equilibrado (Calidad + FPS)"),
-        ULTRA_RT("Ultra Pseudo-RT (GPU Dedicada)");
-
-        private final String label;
-        HardwareProfile(String label) { this.label = label; }
-        public String getLabel() { return label; }
-        public HardwareProfile next() {
-            HardwareProfile[] vals = values();
-            return vals[(ordinal() + 1) % vals.length];
-        }
+    public enum Preset {
+        FAST("Rápido"),
+        FANCY("Detallado"),
+        CUSTOM("Personalizado");
+        public final String label;
+        Preset(String label) { this.label = label; }
+        public Preset next() { return values()[(ordinal() + 1) % values().length]; }
     }
 
-    public enum GraphicsBackend {
-        OPENGL("OpenGL (LuminaGL)"),
-        VULKAN("Vulkan (Experimental)");
-
-        private final String label;
-        GraphicsBackend(String label) { this.label = label; }
-        public String getLabel() { return label; }
-        public GraphicsBackend next() {
-            return this == OPENGL ? VULKAN : OPENGL;
-        }
+    public enum DynamicLightsMode {
+        OFF("NO"),
+        FAST("Rápidos"),
+        FANCY("Detallados");
+        public final String label;
+        DynamicLightsMode(String label) { this.label = label; }
+        public DynamicLightsMode next() { return values()[(ordinal() + 1) % values().length]; }
     }
 
-    public HardwareProfile profile = HardwareProfile.IGPU_TURBO;
-    public GraphicsBackend backend = GraphicsBackend.OPENGL;
+    public enum QualityLevel {
+        DEFAULT("Por defecto"),
+        FAST("Rápidos"),
+        FANCY("Detallados");
+        public final String label;
+        QualityLevel(String label) { this.label = label; }
+        public QualityLevel next() { return values()[(ordinal() + 1) % values().length]; }
+    }
 
-    // Core Optimizations (100% custom)
-    public boolean fastMath = true;
-    public boolean occlusionCulling = true;
-    public boolean particleCulling = true;
-    public boolean dynamicFps = true;
-    public int lodChunkDistance = 200; // Up to 200 chunks via LuminaLodManager
+    // Main Video Settings
+    public Preset preset = Preset.CUSTOM;
+    public int smoothLightingLevel = 100; // 0..100%
+    public int lodChunkDistance = 200;    // Up to 200 chunks
+    public DynamicLightsMode dynamicLights = DynamicLightsMode.FANCY;
 
-    // Water Physics (100% client-side, works on servers & Realms)
-    public boolean waterSplashEffects = true;
-
-    // Built-in Native GLSL Shader Engine Options
+    // Shaders
     public boolean shadersEnabled = true;
     public String activeShaderPack = "LuminaShader (Integrado)";
     public boolean shorelineFoam = true;
@@ -58,6 +52,60 @@ public final class LuminaConfig {
     public boolean waterReflections = true;
     public boolean fakeGlobalIllumination = true;
     public boolean sunBloom = true;
+
+    // Details
+    public QualityLevel treesQuality = QualityLevel.FANCY;
+    public boolean skyEnabled = true;
+    public boolean sunMoonEnabled = true;
+    public boolean starsEnabled = true;
+    public QualityLevel fogQuality = QualityLevel.FANCY;
+    public boolean showCapes = true;
+    public boolean vignetteEnabled = true;
+    public boolean waterSplashEffects = true;
+
+    // Quality
+    public boolean emissiveTextures = true;
+    public boolean randomMobs = true;
+    public boolean betterGrass = false;
+    public boolean betterSnow = false;
+    public boolean customFonts = true;
+    public boolean customColors = true;
+    public boolean connectedTextures = true;
+    public boolean customSky = true;
+    public boolean customItems = true;
+    public boolean customEntityModels = true;
+
+    // Animations
+    public boolean animWater = true;
+    public boolean animLava = true;
+    public boolean animFire = true;
+    public boolean animPortal = true;
+    public boolean animRedstone = true;
+    public boolean animExplosion = true;
+    public boolean animSmoke = true;
+    public boolean animWaterParticles = true;
+
+    // Performance
+    public boolean renderRegions = true;
+    public boolean fastRender = true;
+    public boolean smartAnimations = true;
+    public boolean fastMath = true;
+    public boolean smoothFps = false;
+    public boolean occlusionCulling = true;
+    public boolean particleCulling = true;
+
+    // Quick Info HUD
+    public boolean quickInfoEnabled = false;
+    public boolean qiFramerate = true;
+    public boolean qiChunks = true;
+    public boolean qiEntities = true;
+    public boolean qiPosition = true;
+    public boolean qiMemory = false;
+
+    // Other
+    public boolean lagometer = false;
+    public boolean weatherEnabled = true;
+    public boolean dynamicFps = true;
 
     private final Path configFile;
     private final Path shaderPacksDir;
@@ -67,114 +115,92 @@ public final class LuminaConfig {
         this.shaderPacksDir = gameDir.resolve("shaderpacks");
     }
 
-    public Path getShaderPacksDir() {
-        return shaderPacksDir;
+    public Path getShaderPacksDir() { return shaderPacksDir; }
+
+    public void setAllAnimations(boolean enabled) {
+        animWater = animLava = animFire = animPortal = animRedstone = animExplosion = animSmoke = animWaterParticles = enabled;
+    }
+
+    public void setAllQuickInfo(boolean enabled) {
+        qiFramerate = qiChunks = qiEntities = qiPosition = qiMemory = enabled;
+    }
+
+    public void resetDefaults() {
+        preset = Preset.CUSTOM;
+        smoothLightingLevel = 100;
+        lodChunkDistance = 200;
+        dynamicLights = DynamicLightsMode.FANCY;
+        shadersEnabled = true;
+        activeShaderPack = "LuminaShader (Integrado)";
+        shorelineFoam = waterWaves = waterReflections = fakeGlobalIllumination = sunBloom = true;
+        treesQuality = fogQuality = QualityLevel.FANCY;
+        skyEnabled = sunMoonEnabled = starsEnabled = showCapes = vignetteEnabled = waterSplashEffects = true;
+        emissiveTextures = randomMobs = customFonts = customColors = connectedTextures = customSky = customItems = customEntityModels = true;
+        betterGrass = betterSnow = false;
+        setAllAnimations(true);
+        renderRegions = fastRender = smartAnimations = fastMath = occlusionCulling = particleCulling = true;
+        smoothFps = false;
+        quickInfoEnabled = false;
+        weatherEnabled = dynamicFps = true;
+        save();
     }
 
     public void load() {
-        try {
-            Files.createDirectories(shaderPacksDir);
-        } catch (IOException ignored) {}
-
+        try { Files.createDirectories(shaderPacksDir); } catch (IOException ignored) {}
         if (!Files.exists(configFile)) {
-            applyProfileDefaults();
             save();
             return;
         }
-        Properties props = new Properties();
+        Properties p = new Properties();
         try (InputStream in = Files.newInputStream(configFile)) {
-            props.load(in);
-            try { profile = HardwareProfile.valueOf(props.getProperty("profile", "IGPU_TURBO")); } catch (Exception ignored) {}
-            try { backend = GraphicsBackend.valueOf(props.getProperty("backend", "OPENGL")); } catch (Exception ignored) {}
-            fastMath = Boolean.parseBoolean(props.getProperty("fastMath", "true"));
-            occlusionCulling = Boolean.parseBoolean(props.getProperty("occlusionCulling", "true"));
-            particleCulling = Boolean.parseBoolean(props.getProperty("particleCulling", "true"));
-            dynamicFps = Boolean.parseBoolean(props.getProperty("dynamicFps", "true"));
-            lodChunkDistance = Math.max(16, Math.min(200, Integer.parseInt(props.getProperty("lodChunkDistance", "200"))));
-            waterSplashEffects = Boolean.parseBoolean(props.getProperty("waterSplashEffects", "true"));
-            shadersEnabled = Boolean.parseBoolean(props.getProperty("shadersEnabled", "true"));
-            activeShaderPack = props.getProperty("activeShaderPack", "LuminaShader (Integrado)");
-            shorelineFoam = Boolean.parseBoolean(props.getProperty("shorelineFoam", "true"));
-            waterWaves = Boolean.parseBoolean(props.getProperty("waterWaves", "true"));
-            waterReflections = Boolean.parseBoolean(props.getProperty("waterReflections", "true"));
-            fakeGlobalIllumination = Boolean.parseBoolean(props.getProperty("fakeGlobalIllumination", "true"));
-            sunBloom = Boolean.parseBoolean(props.getProperty("sunBloom", "true"));
+            p.load(in);
+            try { preset = Preset.valueOf(p.getProperty("preset", "CUSTOM")); } catch (Exception ignored) {}
+            try { dynamicLights = DynamicLightsMode.valueOf(p.getProperty("dynamicLights", "FANCY")); } catch (Exception ignored) {}
+            try { treesQuality = QualityLevel.valueOf(p.getProperty("treesQuality", "FANCY")); } catch (Exception ignored) {}
+            try { fogQuality = QualityLevel.valueOf(p.getProperty("fogQuality", "FANCY")); } catch (Exception ignored) {}
+            smoothLightingLevel = Integer.parseInt(p.getProperty("smoothLightingLevel", "100"));
+            lodChunkDistance = Math.max(2, Math.min(200, Integer.parseInt(p.getProperty("lodChunkDistance", "200"))));
+            shadersEnabled = Boolean.parseBoolean(p.getProperty("shadersEnabled", "true"));
+            activeShaderPack = p.getProperty("activeShaderPack", "LuminaShader (Integrado)");
+            shorelineFoam = Boolean.parseBoolean(p.getProperty("shorelineFoam", "true"));
+            waterWaves = Boolean.parseBoolean(p.getProperty("waterWaves", "true"));
+            waterReflections = Boolean.parseBoolean(p.getProperty("waterReflections", "true"));
+            fakeGlobalIllumination = Boolean.parseBoolean(p.getProperty("fakeGlobalIllumination", "true"));
+            sunBloom = Boolean.parseBoolean(p.getProperty("sunBloom", "true"));
+            waterSplashEffects = Boolean.parseBoolean(p.getProperty("waterSplashEffects", "true"));
+            fastMath = Boolean.parseBoolean(p.getProperty("fastMath", "true"));
+            occlusionCulling = Boolean.parseBoolean(p.getProperty("occlusionCulling", "true"));
+            particleCulling = Boolean.parseBoolean(p.getProperty("particleCulling", "true"));
+            dynamicFps = Boolean.parseBoolean(p.getProperty("dynamicFps", "true"));
+            quickInfoEnabled = Boolean.parseBoolean(p.getProperty("quickInfoEnabled", "false"));
         } catch (Exception ignored) {}
     }
 
-    public void applyProfileDefaults() {
-        switch (profile) {
-            case IGPU_TURBO -> {
-                fastMath = true;
-                occlusionCulling = true;
-                particleCulling = true;
-                dynamicFps = true;
-                lodChunkDistance = 200;
-                shorelineFoam = true;
-                waterWaves = true;
-                waterReflections = false;
-                fakeGlobalIllumination = false;
-                sunBloom = true;
-            }
-            case BALANCED -> {
-                fastMath = true;
-                occlusionCulling = true;
-                particleCulling = true;
-                lodChunkDistance = 200;
-                shorelineFoam = true;
-                waterWaves = true;
-                waterReflections = true;
-                fakeGlobalIllumination = true;
-                sunBloom = true;
-            }
-            case ULTRA_RT -> {
-                fastMath = true;
-                occlusionCulling = true;
-                particleCulling = false;
-                lodChunkDistance = 200;
-                shorelineFoam = true;
-                waterWaves = true;
-                waterReflections = true;
-                fakeGlobalIllumination = true;
-                sunBloom = true;
-            }
-        }
-    }
-
-    public int cycleLodDistance() {
-        int[] steps = {32, 64, 96, 128, 160, 200};
-        for (int s : steps) {
-            if (s > lodChunkDistance) {
-                lodChunkDistance = s;
-                return lodChunkDistance;
-            }
-        }
-        lodChunkDistance = steps[0];
-        return lodChunkDistance;
-    }
-
     public void save() {
-        Properties props = new Properties();
-        props.setProperty("profile", profile.name());
-        props.setProperty("backend", backend.name());
-        props.setProperty("fastMath", Boolean.toString(fastMath));
-        props.setProperty("occlusionCulling", Boolean.toString(occlusionCulling));
-        props.setProperty("particleCulling", Boolean.toString(particleCulling));
-        props.setProperty("dynamicFps", Boolean.toString(dynamicFps));
-        props.setProperty("lodChunkDistance", Integer.toString(lodChunkDistance));
-        props.setProperty("waterSplashEffects", Boolean.toString(waterSplashEffects));
-        props.setProperty("shadersEnabled", Boolean.toString(shadersEnabled));
-        props.setProperty("activeShaderPack", activeShaderPack);
-        props.setProperty("shorelineFoam", Boolean.toString(shorelineFoam));
-        props.setProperty("waterWaves", Boolean.toString(waterWaves));
-        props.setProperty("waterReflections", Boolean.toString(waterReflections));
-        props.setProperty("fakeGlobalIllumination", Boolean.toString(fakeGlobalIllumination));
-        props.setProperty("sunBloom", Boolean.toString(sunBloom));
-
+        Properties p = new Properties();
+        p.setProperty("preset", preset.name());
+        p.setProperty("dynamicLights", dynamicLights.name());
+        p.setProperty("treesQuality", treesQuality.name());
+        p.setProperty("fogQuality", fogQuality.name());
+        p.setProperty("smoothLightingLevel", Integer.toString(smoothLightingLevel));
+        p.setProperty("lodChunkDistance", Integer.toString(lodChunkDistance));
+        p.setProperty("shadersEnabled", Boolean.toString(shadersEnabled));
+        p.setProperty("activeShaderPack", activeShaderPack);
+        p.setProperty("shorelineFoam", Boolean.toString(shorelineFoam));
+        p.setProperty("waterWaves", Boolean.toString(waterWaves));
+        p.setProperty("waterReflections", Boolean.toString(waterReflections));
+        p.setProperty("fakeGlobalIllumination", Boolean.toString(fakeGlobalIllumination));
+        p.setProperty("sunBloom", Boolean.toString(sunBloom));
+        p.setProperty("waterSplashEffects", Boolean.toString(waterSplashEffects));
+        p.setProperty("fastMath", Boolean.toString(fastMath));
+        p.setProperty("occlusionCulling", Boolean.toString(occlusionCulling));
+        p.setProperty("particleCulling", Boolean.toString(particleCulling));
+        p.setProperty("dynamicFps", Boolean.toString(dynamicFps));
+        p.setProperty("quickInfoEnabled", Boolean.toString(quickInfoEnabled));
         try {
             Files.createDirectories(configFile.getParent());
             try (OutputStream out = Files.newOutputStream(configFile)) {
-                props.store(out, "LuminaOpt 2.0 Standalone Configuration");
+                p.store(out, "LuminaOpt 3.0 Configuration");
             }
         } catch (IOException ignored) {}
     }

@@ -188,7 +188,7 @@ public final class LuminaShaderEngine {
             GL20.glUniform1f(GL20.glGetUniformLocation(programId, "uFakeGi"), config.fakeGlobalIllumination ? 1.0f : 0.0f);
             GL20.glUniform1f(GL20.glGetUniformLocation(programId, "uSunBloom"), config.sunBloom ? 1.0f : 0.0f);
             GL20.glUniform1f(GL20.glGetUniformLocation(programId, "uExposure"),
-                    config.profile == LuminaConfig.HardwareProfile.ULTRA_RT ? 1.18f : 1.05f);
+                    config.preset == LuminaConfig.Preset.FANCY ? 1.15f : 1.05f);
 
             GL30.glBindVertexArray(vaoId);
             GL11.glDrawArrays(GL11.GL_TRIANGLES, 0, 3);

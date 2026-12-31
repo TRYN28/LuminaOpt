@@ -11,7 +11,8 @@
     "ClientLevelLodMixin",
     "GameRendererShaderMixin",
     "MinecraftTickMixin",
-    "VideoSettingsScreenMixin"
+    "MinecraftScreenRedirectMixin",
+    "BlockLightDynamicMixin"
   ],
   "injectors": {
     "defaultRequire": 1

@@ -3,7 +3,7 @@
   "id": "luminaopt",
   "version": "${version}",
   "name": "LuminaOpt",
-  "description": "Motor de optimizacion 100% propio desde cero para Minecraft: FastMath, Occlusion Culling 3D, LOD de hasta 200 chunks, motor de shaders GLSL nativo con agua realista y espuma en orillas, efectos de chapuzon/natacion y menu estilo OptiFine. Cero dependencias externas.",
+  "description": "Motor de optimizacion y shaders 100% propio estilo OptiFine: menu de graficos completo, Dynamic Lights, 200 Chunks LOD, Occlusion Culling 3D, FastMath, espuma en orillas y chapuzon de agua (OpenGL + Vulkan).",
   "authors": [
     "TRYN28"
   ],
@@ -13,6 +13,9 @@
   },
   "license": "MIT",
   "environment": "client",
+  "provides": [
+    "optifine"
+  ],
   "entrypoints": {
     "client": [
       "com.luminaopt.client.LuminaOptClient"

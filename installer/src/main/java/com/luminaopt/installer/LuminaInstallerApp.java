@@ -9,12 +9,14 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * LuminaOpt 2.0 Standalone Double-Click .jar Installer (OptiFine-style UX) + CLI Mode.
- * Zero third-party mods downloaded — installs ONLY LuminaOpt's 100% custom engine.
+ * LuminaOpt 3.0 — Clean OptiFine-Style Double-Click .jar Installer.
+ * Only asks for .minecraft folder, Minecraft version, and Loader (Direct / NeoForge / Forge).
+ * Original Minecraft version is strictly required; all features (Shaders, Dynamic Lights,
+ * 200-Chunk LOD, OpenGL+Vulkan, OptiFine UI & compat) come built into ONE single mod.
  */
 public final class LuminaInstallerApp {
-    private static final Color BG_DARK = new Color(20, 22, 28);
-    private static final Color BG_CARD = new Color(30, 33, 42);
+    private static final Color BG_DARK = new Color(22, 24, 30);
+    private static final Color BG_CARD = new Color(32, 35, 44);
     private static final Color ACCENT = new Color(56, 189, 248);
     private static final Color TEXT_MAIN = new Color(238, 242, 248);
     private static final Color TEXT_MUTED = new Color(156, 166, 184);
@@ -31,27 +33,19 @@ public final class LuminaInstallerApp {
         Path mcDir = InstallEngine.detectMinecraftDir();
         String mcVersion = "26.4.1";
         String loader = "fabric";
-        String backend = "OPENGL";
-        String preset = "IGPU_TURBO";
-        int lodChunks = 200;
-        boolean requireVanilla = true;
 
         for (int i = 1; i < args.length; i++) {
             switch (args[i]) {
                 case "--mcdir" -> { if (i + 1 < args.length) mcDir = Path.of(args[++i]); }
                 case "--version" -> { if (i + 1 < args.length) mcVersion = args[++i]; }
                 case "--loader" -> { if (i + 1 < args.length) loader = args[++i]; }
-                case "--backend" -> { if (i + 1 < args.length) backend = args[++i].toUpperCase(); }
-                case "--preset" -> { if (i + 1 < args.length) preset = args[++i]; }
-                case "--lod" -> { if (i + 1 < args.length) lodChunks = Integer.parseInt(args[++i]); }
-                case "--skip-vanilla-check" -> requireVanilla = false;
             }
         }
 
         InstallEngine engine = new InstallEngine();
         try {
             engine.install(
-                    new InstallEngine.InstallOptions(mcDir, mcVersion, loader, backend, preset, lodChunks, requireVanilla),
+                    new InstallEngine.InstallOptions(mcDir, mcVersion, loader, "AUTO", "CUSTOM", 200, true),
                     (pct, msg) -> System.out.printf("[%3d%%] %s%n", pct, msg)
             );
             System.exit(0);
@@ -67,10 +61,10 @@ public final class LuminaInstallerApp {
         } catch (Exception ignored) {
         }
 
-        JFrame frame = new JFrame("LuminaOpt v" + InstallEngine.APP_VERSION + " — Motor Propio Standalone");
+        JFrame frame = new JFrame("LuminaOpt v" + InstallEngine.APP_VERSION + " — Instalador");
         frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-        frame.setSize(620, 580);
-        frame.setMinimumSize(new Dimension(580, 540));
+        frame.setSize(540, 420);
+        frame.setMinimumSize(new Dimension(500, 390));
         frame.setLocationRelativeTo(null);
 
         JPanel root = new JPanel(new BorderLayout(0, 12));
@@ -80,22 +74,22 @@ public final class LuminaInstallerApp {
         // Header
         JPanel header = new JPanel(new BorderLayout());
         header.setBackground(BG_DARK);
-        JLabel title = new JLabel("LuminaOpt " + InstallEngine.APP_VERSION + " (Standalone)");
+        JLabel title = new JLabel("LuminaOpt " + InstallEngine.APP_VERSION);
         title.setFont(new Font("Segoe UI", Font.BOLD, 24));
         title.setForeground(ACCENT);
-        JLabel subtitle = new JLabel("100% Propio desde Cero — Cero Mods de Terceros • Shaders + 200 Chunks LOD + Realms");
+        JLabel subtitle = new JLabel("Todo en un solo mod — Shaders + Dynamic Lights + 200 Chunks + OpenGL/Vulkan");
         subtitle.setFont(new Font("Segoe UI", Font.PLAIN, 12));
         subtitle.setForeground(TEXT_MUTED);
         header.add(title, BorderLayout.NORTH);
         header.add(subtitle, BorderLayout.SOUTH);
         root.add(header, BorderLayout.NORTH);
 
-        // Form Card
+        // Clean OptiFine-style Form (ONLY folder, version, and loader!)
         JPanel form = new JPanel(new GridBagLayout());
         form.setBackground(BG_CARD);
-        form.setBorder(new EmptyBorder(16, 16, 16, 16));
+        form.setBorder(new EmptyBorder(14, 14, 14, 14));
         GridBagConstraints gc = new GridBagConstraints();
-        gc.insets = new Insets(6, 6, 6, 6);
+        gc.insets = new Insets(7, 6, 7, 6);
         gc.fill = GridBagConstraints.HORIZONTAL;
 
         Path defaultDir = InstallEngine.detectMinecraftDir();
@@ -114,46 +108,21 @@ public final class LuminaInstallerApp {
         versionList.addAll(InstallEngine.detectInstalledVanillaVersions(defaultDir));
         JComboBox<String> versionBox = new JComboBox<>(versionList.toArray(new String[0]));
         versionBox.setEditable(true);
-        addRow(form, gc, 1, "Version de Minecraft:", versionBox, null);
+        addRow(form, gc, 1, "Version:", versionBox, null);
 
         JComboBox<String> loaderBox = new JComboBox<>(new String[]{
-                "Fabric (Instalacion Directa + Realms)",
-                "NeoForge (Instala NeoForge + Perfil LuminaOpt)",
-                "Forge (Instala Forge + Perfil LuminaOpt)"
+                "Instalacion Directa (Fabric + Realms)",
+                "NeoForge",
+                "Forge"
         });
-        addRow(form, gc, 2, "Modo de Instalacion:", loaderBox, null);
+        addRow(form, gc, 2, "Loader:", loaderBox, null);
 
-        JComboBox<String> backendBox = new JComboBox<>(new String[]{
-                "OpenGL (LuminaGL + Shaders Integrados)",
-                "Vulkan (LuminaVK RenderPearl + Shaders)"
-        });
-        addRow(form, gc, 3, "Motor Grafico:", backendBox, null);
-
-        JComboBox<String> presetBox = new JComboBox<>(new String[]{
-                "PC sin GPU dedicada (iGPU Turbo / 144 FPS)",
-                "Equilibrado (Calidad + FPS)",
-                "PC con GPU dedicada (Ultra Pseudo-RT)"
-        });
-        addRow(form, gc, 4, "Perfil de Hardware:", presetBox, null);
-
-        JCheckBox lodCheck = new JCheckBox("Activar Cache LOD de hasta 200 Chunks (LuminaLod)", true);
-        lodCheck.setBackground(BG_CARD);
-        lodCheck.setForeground(TEXT_MAIN);
-        JCheckBox vanillaCheck = new JCheckBox("Requerir version original instalada (como OptiFine)", true);
-        vanillaCheck.setBackground(BG_CARD);
-        vanillaCheck.setForeground(TEXT_MAIN);
-
-        gc.gridx = 0; gc.gridy = 5; gc.gridwidth = 3;
-        form.add(lodCheck, gc);
-        gc.gridy = 6;
-        form.add(vanillaCheck, gc);
-
-        JTextArea logArea = new JTextArea(6, 40);
+        JTextArea logArea = new JTextArea(5, 40);
         logArea.setEditable(false);
         logArea.setFont(new Font("Consolas", Font.PLAIN, 11));
         logArea.setBackground(new Color(14, 16, 20));
         logArea.setForeground(new Color(180, 230, 200));
-        logArea.setText("LuminaOpt 2.0 — 100% Standalone (sin descargas de mods de terceros).\nCarpeta .minecraft detectada automaticamente.\n");
+        logArea.setText("Listo para instalar LuminaOpt " + InstallEngine.APP_VERSION + ".\nRequiere tener la version original instalada en el Minecraft Launcher.\n");
 
         JProgressBar progressBar = new JProgressBar(0, 100);
         progressBar.setStringPainted(true);
@@ -169,8 +138,8 @@ public final class LuminaInstallerApp {
         JPanel footer = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
         footer.setBackground(BG_DARK);
 
-        JButton extractBtn = new JButton("Extraer .jar / Shader");
-        JButton installBtn = new JButton("Instalar LuminaOpt");
+        JButton extractBtn = new JButton("Extraer");
+        JButton installBtn = new JButton("Instalar");
         installBtn.setFont(new Font("Segoe UI", Font.BOLD, 13));
 
         InstallEngine engine = new InstallEngine();
@@ -185,10 +154,7 @@ public final class LuminaInstallerApp {
                 new SwingWorker<Void, String>() {
                     @Override
                     protected Void doInBackground() throws Exception {
-                        engine.extractOnly(target, (pct, msg) -> {
-                            setProgress(pct);
-                            publish(msg);
-                        });
+                        engine.extractOnly(target, (pct, msg) -> { setProgress(pct); publish(msg); });
                         return null;
                     }
                     @Override
@@ -203,7 +169,7 @@ public final class LuminaInstallerApp {
                         extractBtn.setEnabled(true);
                         try {
                             get();
-                            JOptionPane.showMessageDialog(frame, "Archivos de LuminaOpt extraidos correctamente.", "LuminaOpt", JOptionPane.INFORMATION_MESSAGE);
+                            JOptionPane.showMessageDialog(frame, "LuminaOpt extraido correctamente.", "LuminaOpt", JOptionPane.INFORMATION_MESSAGE);
                         } catch (Exception ex) {
                             JOptionPane.showMessageDialog(frame, "Error: " + ex.getMessage(), "LuminaOpt", JOptionPane.ERROR_MESSAGE);
                         }
@@ -216,30 +182,23 @@ public final class LuminaInstallerApp {
             if (InstallEngine.isOfficialLauncherRunning()) {
                 int choice = JOptionPane.showConfirmDialog(
                         frame,
-                        "El Minecraft Launcher oficial esta abierto actualmente.\n" +
-                        "Si lo dejas abierto, al cerrarlo sobrescribira launcher_profiles.json y ocultara el perfil nuevo.\n\n" +
-                        "Cierralo primero y pulsa 'Si' para continuar (o 'No' para cancelar).",
+                        "El Minecraft Launcher oficial esta abierto.\n" +
+                        "Cierralo primero para que no sobrescriba la nueva version al cerrarse.\n\n" +
+                        "¿Ya lo cerraste y deseas continuar?",
                         "Cierra el Minecraft Launcher",
                         JOptionPane.YES_NO_OPTION,
                         JOptionPane.WARNING_MESSAGE
                 );
                 if (choice != JOptionPane.YES_OPTION) return;
             }
+
             String mcVer = String.valueOf(versionBox.getSelectedItem()).trim();
             int loaderIdx = loaderBox.getSelectedIndex();
             String loader = loaderIdx == 0 ? "fabric" : (loaderIdx == 1 ? "neoforge" : "forge");
-            String backend = backendBox.getSelectedIndex() == 0 ? "OPENGL" : "VULKAN";
-            int pIdx = presetBox.getSelectedIndex();
-            String preset = pIdx == 0 ? "IGPU_TURBO" : (pIdx == 1 ? "BALANCED" : "ULTRA_RT");
 
+            // Always enforce original vanilla version installed + full built-in engine!
             InstallEngine.InstallOptions opts = new InstallEngine.InstallOptions(
-                    Path.of(dirField.getText().trim()),
-                    mcVer,
-                    loader,
-                    backend,
-                    preset,
-                    lodCheck.isSelected() ? 200 : 32,
-                    vanillaCheck.isSelected()
+                    Path.of(dirField.getText().trim()), mcVer, loader, "AUTO", "CUSTOM", 200, true
             );
 
             installBtn.setEnabled(false);
@@ -250,10 +209,7 @@ public final class LuminaInstallerApp {
             new SwingWorker<Void, String>() {
                 @Override
                 protected Void doInBackground() throws Exception {
-                    engine.install(opts, (pct, msg) -> {
-                        setProgress(pct);
-                        publish(msg);
-                    });
+                    engine.install(opts, (pct, msg) -> { setProgress(pct); publish(msg); });
                     return null;
                 }
                 @Override
@@ -270,14 +226,14 @@ public final class LuminaInstallerApp {
                         get();
                         JOptionPane.showMessageDialog(
                                 frame,
-                                "LuminaOpt 2.0 se instalo 100% standalone!\nAbre tu Minecraft Launcher y elige 'LuminaOpt " + mcVer + "'.",
+                                "LuminaOpt " + InstallEngine.APP_VERSION + " instalado correctamente.\nAbre tu Minecraft Launcher y elige el perfil LuminaOpt " + mcVer + ".",
                                 "Instalacion Exitosa",
                                 JOptionPane.INFORMATION_MESSAGE
                         );
                     } catch (Exception ex) {
                         Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
                         logArea.append("ERROR: " + cause.getMessage() + "\n");
-                        JOptionPane.showMessageDialog(frame, cause.getMessage(), "Error de Instalacion", JOptionPane.ERROR_MESSAGE);
+                        JOptionPane.showMessageDialog(frame, cause.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
                     }
                 }
             }.execute();

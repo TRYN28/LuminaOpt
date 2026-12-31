@@ -13,6 +13,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -32,7 +33,7 @@ import java.util.function.BiConsumer;
  * - Installs ONLY LuminaOpt's 100% custom standalone engine (.jar) & built-in LuminaShader.zip!
  */
 public final class InstallEngine {
-    public static final String APP_VERSION = "2.1.0";
+    public static final String APP_VERSION = "3.0.0";
     public static final String USER_AGENT = "LuminaOpt-Installer/" + APP_VERSION + " (https://github.com/TRYN28/LuminaOpt)";
     public static final String FABRIC_LOADER_VERSION = "0.20.1";
 
@@ -303,7 +304,7 @@ public final class InstallEngine {
         }
 
         Map<String, Object> profiles = (Map<String, Object>) root.computeIfAbsent("profiles", k -> new LinkedHashMap<String, Object>());
-        String nowIso = Instant.now().toString();
+        String nowIso = Instant.now().truncatedTo(ChronoUnit.MILLIS).toString();
         Map<String, Object> entry = new LinkedHashMap<>();
         entry.put("created", nowIso);
         entry.put("gameDir", profileGameDir.toAbsolutePath().toString());

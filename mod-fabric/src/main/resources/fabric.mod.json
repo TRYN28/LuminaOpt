@@ -18,7 +18,7 @@
   ],
   "entrypoints": {
     "client": [
-      "com.luminaopt.client.LuminaOptClient"
+      "com.luminaopt.fabric.LuminaFabricInit"
     ]
   },
   "mixins": [

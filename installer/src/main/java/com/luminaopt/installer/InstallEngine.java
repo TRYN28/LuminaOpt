@@ -33,7 +33,7 @@ import java.util.function.BiConsumer;
  * - Installs ONLY LuminaOpt's 100% custom standalone engine (.jar) & built-in LuminaShader.zip!
  */
 public final class InstallEngine {
-    public static final String APP_VERSION = "3.0.0";
+    public static final String APP_VERSION = "3.1.0";
     public static final String USER_AGENT = "LuminaOpt-Installer/" + APP_VERSION + " (https://github.com/TRYN28/LuminaOpt)";
     public static final String FABRIC_LOADER_VERSION = "0.20.1";
 
@@ -147,9 +147,15 @@ public final class InstallEngine {
         progress.accept(55, "Registrando perfil '" + profileDisplayName + "' en launcher_profiles.json...");
         registerLauncherProfile(opts.minecraftDir(), profileKey, profileDisplayName, targetVersionId, profileGameDir);
 
-        // Extract ONLY our 100% custom standalone LuminaOpt engine jar (ZERO third-party mods!)
-        progress.accept(70, "Instalando motor propio LuminaOpt " + APP_VERSION + " (100%% desde cero, cero mods de terceros)...");
-        extractResource("/assets/luminaopt-standalone.jar", modsDir.resolve("luminaopt-" + APP_VERSION + "+" + opts.mcVersion() + ".jar"));
+        // Extract the EXACT native mod jar for the chosen loader (Fabric / NeoForge / Forge)!
+        String assetJar = switch (loaderLower) {
+            case "neoforge" -> "/assets/luminaopt-neoforge.jar";
+            case "forge" -> "/assets/luminaopt-forge.jar";
+            default -> "/assets/luminaopt-fabric.jar";
+        };
+        String modFileName = "luminaopt-" + loaderLower + "-" + APP_VERSION + "+" + opts.mcVersion() + ".jar";
+        progress.accept(70, "Instalando motor propio " + modFileName + " (nativo para " + loaderLower.toUpperCase() + ", cero mods de terceros)...");
+        extractResource(assetJar, modsDir.resolve(modFileName));
 
         // Extract built-in LuminaShader.zip
         progress.accept(82, "Instalando shaderpack propio LuminaShader.zip (OpenGL + Vulkan)...");
@@ -167,11 +173,15 @@ public final class InstallEngine {
 
     public void extractOnly(Path targetDir, BiConsumer<Integer, String> progress) throws IOException {
         Files.createDirectories(targetDir);
-        progress.accept(40, "Extrayendo luminaopt-" + APP_VERSION + "+26.4.1.jar...");
-        extractResource("/assets/luminaopt-standalone.jar", targetDir.resolve("luminaopt-" + APP_VERSION + "+26.4.1.jar"));
-        progress.accept(80, "Extrayendo LuminaShader.zip...");
+        progress.accept(25, "Extrayendo luminaopt-fabric-" + APP_VERSION + ".jar...");
+        extractResource("/assets/luminaopt-fabric.jar", targetDir.resolve("luminaopt-fabric-" + APP_VERSION + ".jar"));
+        progress.accept(50, "Extrayendo luminaopt-neoforge-" + APP_VERSION + ".jar...");
+        extractResource("/assets/luminaopt-neoforge.jar", targetDir.resolve("luminaopt-neoforge-" + APP_VERSION + ".jar"));
+        progress.accept(75, "Extrayendo luminaopt-forge-" + APP_VERSION + ".jar...");
+        extractResource("/assets/luminaopt-forge.jar", targetDir.resolve("luminaopt-forge-" + APP_VERSION + ".jar"));
+        progress.accept(90, "Extrayendo LuminaShader.zip...");
         extractResource("/assets/LuminaShader.zip", targetDir.resolve("LuminaShader.zip"));
-        progress.accept(100, "Archivos propios de LuminaOpt extraidos en: " + targetDir);
+        progress.accept(100, "Los 3 mods (Fabric, NeoForge, Forge) y LuminaShader extraidos en: " + targetDir);
     }
 
     @SuppressWarnings("unchecked")

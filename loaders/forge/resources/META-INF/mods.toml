@@ -1,0 +1,28 @@
+modLoader = "javafml"
+loaderVersion = "[1,)"
+license = "MIT"
+
+[[mods]]
+modId = "luminaopt"
+version = "3.1.0"
+displayName = "LuminaOpt"
+authors = "TRYN28"
+description = '''
+Motor de optimizacion y shaders 100% propio estilo OptiFine para Minecraft 26.x:
+menu completo de graficos, Dynamic Lights, 200 Chunks LOD, Occlusion Culling 3D,
+FastMath, espuma en orillas y chapuzon de agua (OpenGL + Vulkan).
+'''
+
+[[dependencies.luminaopt]]
+modId = "forge"
+mandatory = true
+versionRange = "[60,)"
+ordering = "NONE"
+side = "CLIENT"
+
+[[dependencies.luminaopt]]
+modId = "minecraft"
+mandatory = true
+versionRange = "[26.1,27.0)"
+ordering = "NONE"
+side = "CLIENT"

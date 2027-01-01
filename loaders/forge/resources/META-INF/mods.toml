@@ -4,7 +4,7 @@ license = "MIT"
 
 [[mods]]
 modId = "luminaopt"
-version = "3.8.0"
+version = "3.8.1"
 displayName = "LuminaOpt"
 authors = "TRYN28"
 description = '''

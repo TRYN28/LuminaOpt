@@ -44,8 +44,7 @@ public final class LuminaShadersScreen extends Screen {
                 btn -> {
                     config.shadersEnabled = !config.shadersEnabled;
                     config.save();
-                    LuminaOptClient.getShaderEngine().reload();
-                    this.rebuildWidgets();
+                    triggerFullShaderReload();
                 }
         ).bounds(colLeft, y, 150, 20).build());
 
@@ -55,8 +54,7 @@ public final class LuminaShadersScreen extends Screen {
                     int idx = packs.indexOf(config.activeShaderPack);
                     config.activeShaderPack = packs.get((idx + 1) % packs.size());
                     config.save();
-                    LuminaOptClient.getShaderEngine().reload();
-                    this.rebuildWidgets();
+                    triggerFullShaderReload();
                 }
         ).bounds(colRight, y, 150, 20).build());
 
@@ -112,8 +110,7 @@ public final class LuminaShadersScreen extends Screen {
                 Component.literal("Recargar Shaders"),
                 btn -> {
                     config.save();
-                    LuminaOptClient.getShaderEngine().reload();
-                    this.rebuildWidgets();
+                    triggerFullShaderReload();
                 }
         ).bounds(colRight, y + row * 3 + 4, 150, 20).build());
 
@@ -127,6 +124,14 @@ public final class LuminaShadersScreen extends Screen {
                 Component.literal("Aceptar"),
                 btn -> onClose()
         ).bounds(colRight, y + row * 4 + 12, 150, 20).build());
+    }
+
+    private void triggerFullShaderReload() {
+        LuminaOptClient.getShaderEngine().reload();
+        if (this.minecraft != null) {
+            this.minecraft.reloadResourcePacks();
+        }
+        this.rebuildWidgets();
     }
 
     private void openShadersFolder() {

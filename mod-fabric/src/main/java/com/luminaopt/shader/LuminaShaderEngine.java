@@ -36,6 +36,8 @@ public final class LuminaShaderEngine {
     public static final String BUILTIN_PACK = "LuminaShader (Integrado)";
 
     private int programId = 0;
+    private int externalProgramId = 0;
+    private boolean usingExternalCompiledShader = false;
     private int vaoId = 0;
     private int readFbo = 0;
     private int copyFbo = 0;
@@ -61,9 +63,11 @@ public final class LuminaShaderEngine {
     private static final String VERT_SRC = """
             #version 330 core
             out vec2 vUv;
+            out vec2 texcoord;
             void main() {
                 vec2 pos = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
                 vUv = pos;
+                texcoord = pos;
                 gl_Position = vec4(pos * 2.0 - 1.0, 0.0, 1.0);
             }
             """;
@@ -427,7 +431,48 @@ public final class LuminaShaderEngine {
         copyFbo = GL30.glGenFramebuffers();
         writeFbo = GL30.glGenFramebuffers();
         compiledOk = true;
-        lastStatus = "LuminaGL 3D Activo: " + loadedPack.name();
+
+        // If user selected an external .zip or folder shaderpack, try compiling its actual final.fsh!
+        usingExternalCompiledShader = false;
+        if (loadedPack.customFinalFragGlsl() != null && !BUILTIN_PACK.equals(loadedPack.name())) {
+            int extProg = tryCompileExternalProgram(loadedPack.customFinalFragGlsl());
+            if (extProg != 0) {
+                externalProgramId = extProg;
+                usingExternalCompiledShader = true;
+                lastStatus = "Externo GLSL Compilado: " + loadedPack.name();
+                return;
+            }
+        }
+        lastStatus = "LuminaGL 3D (" + loadedPack.name() + ")";
+    }
+
+    private int tryCompileExternalProgram(String fragSrc) {
+        int vs = GL20.glCreateShader(GL20.GL_VERTEX_SHADER);
+        GL20.glShaderSource(vs, VERT_SRC);
+        GL20.glCompileShader(vs);
+        if (GL20.glGetShaderi(vs, GL20.GL_COMPILE_STATUS) == GL11.GL_FALSE) {
+            GL20.glDeleteShader(vs);
+            return 0;
+        }
+        int fs = GL20.glCreateShader(GL20.GL_FRAGMENT_SHADER);
+        GL20.glShaderSource(fs, fragSrc);
+        GL20.glCompileShader(fs);
+        if (GL20.glGetShaderi(fs, GL20.GL_COMPILE_STATUS) == GL11.GL_FALSE) {
+            GL20.glDeleteShader(vs);
+            GL20.glDeleteShader(fs);
+            return 0;
+        }
+        int prog = GL20.glCreateProgram();
+        GL20.glAttachShader(prog, vs);
+        GL20.glAttachShader(prog, fs);
+        GL20.glLinkProgram(prog);
+        GL20.glDeleteShader(vs);
+        GL20.glDeleteShader(fs);
+        if (GL20.glGetProgrami(prog, GL20.GL_LINK_STATUS) == GL11.GL_FALSE) {
+            GL20.glDeleteProgram(prog);
+            return 0;
+        }
+        return prog;
     }
 
     private void ensureCopyTexture(int w, int h, int internalFormat) {
@@ -549,49 +594,68 @@ public final class LuminaShaderEngine {
             GL11.glDisable(GL11.GL_BLEND);
             GL11.glDisable(GL11.GL_CULL_FACE);
 
-            GL20.glUseProgram(programId);
+            int activeProg = (usingExternalCompiledShader && externalProgramId != 0) ? externalProgramId : programId;
+            GL20.glUseProgram(activeProg);
             GL33.glBindSampler(0, 0);
             GL33.glBindSampler(1, 0);
 
             GL13.glActiveTexture(GL13.GL_TEXTURE0);
             GL11.glBindTexture(GL11.GL_TEXTURE_2D, copyColorTex);
-            GL20.glUniform1i(GL20.glGetUniformLocation(programId, "uColorTex"), 0);
+            setUniform1i(activeProg, "uColorTex", 0);
+            setUniform1i(activeProg, "colortex0", 0);
+            setUniform1i(activeProg, "gcolor", 0);
+            setUniform1i(activeProg, "gnormal", 0);
 
             GL13.glActiveTexture(GL13.GL_TEXTURE1);
             GL11.glBindTexture(GL11.GL_TEXTURE_2D, depthTexId);
             GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL14.GL_TEXTURE_COMPARE_MODE, GL11.GL_NONE);
             GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_NEAREST);
             GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_NEAREST);
-            GL20.glUniform1i(GL20.glGetUniformLocation(programId, "uDepthTex"), 1);
+            setUniform1i(activeProg, "uDepthTex", 1);
+            setUniform1i(activeProg, "depthtex0", 1);
+            setUniform1i(activeProg, "depthtex1", 1);
 
             viewProj.get(matBuf);
-            GL20.glUniformMatrix4fv(GL20.glGetUniformLocation(programId, "uViewProj"), false, matBuf);
+            setUniformMat4(activeProg, "uViewProj", matBuf);
             invViewProj.get(matBuf);
-            GL20.glUniformMatrix4fv(GL20.glGetUniformLocation(programId, "uInvViewProj"), false, matBuf);
+            setUniformMat4(activeProg, "uInvViewProj", matBuf);
+            camState.projectionMatrix.get(matBuf);
+            setUniformMat4(activeProg, "gbufferProjection", matBuf);
+            camState.viewRotationMatrix.get(matBuf);
+            setUniformMat4(activeProg, "gbufferModelView", matBuf);
 
             Vec3 camPos = camState.pos != null ? camState.pos : Vec3.ZERO;
-            GL20.glUniform3f(GL20.glGetUniformLocation(programId, "uCamPos"), (float) camPos.x, (float) camPos.y, (float) camPos.z);
-            GL20.glUniform3f(GL20.glGetUniformLocation(programId, "uSunDir"), sunX, Math.max(sunY, 0.12f), sunZ);
+            setUniform3f(activeProg, "uCamPos", (float) camPos.x, (float) camPos.y, (float) camPos.z);
+            setUniform3f(activeProg, "cameraPosition", (float) camPos.x, (float) camPos.y, (float) camPos.z);
+            setUniform3f(activeProg, "uSunDir", sunX, Math.max(sunY, 0.12f), sunZ);
+            setUniform3f(activeProg, "sunPosition", sunX * 100.0f, sunY * 100.0f, sunZ * 100.0f);
 
             float timeSec = (System.nanoTime() - startTimeNanos) * 1e-9f;
             boolean inWater = mc.player != null && mc.player.isEyeInFluid(FluidTags.WATER);
             float rain = mc.level.getRainLevel(1.0f);
             float dayFactor = Math.max(0.15f, Math.min(1.0f, sunY * 2.5f + 0.35f));
 
-            GL20.glUniform2f(GL20.glGetUniformLocation(programId, "uTexelSize"), 1.0f / w, 1.0f / h);
-            GL20.glUniform1f(GL20.glGetUniformLocation(programId, "uTime"), timeSec);
-            GL20.glUniform1f(GL20.glGetUniformLocation(programId, "uInWater"), inWater ? 1.0f : 0.0f);
-            GL20.glUniform1f(GL20.glGetUniformLocation(programId, "uRain"), rain);
-            GL20.glUniform1f(GL20.glGetUniformLocation(programId, "uDayFactor"), dayFactor);
-            GL20.glUniform1f(GL20.glGetUniformLocation(programId, "uExposure"), loadedPack.exposure());
-            GL20.glUniform1f(GL20.glGetUniformLocation(programId, "uSaturation"), loadedPack.saturation());
-            GL20.glUniform1f(GL20.glGetUniformLocation(programId, "uBloomStrength"), loadedPack.bloomStrength());
-            GL20.glUniform1f(GL20.glGetUniformLocation(programId, "uSsaoStrength"), loadedPack.ssaoStrength());
-            GL20.glUniform1f(GL20.glGetUniformLocation(programId, "uUseShadows"), config.fakeGlobalIllumination ? 1.0f : 0.0f);
-            GL20.glUniform1f(GL20.glGetUniformLocation(programId, "uUseBloom"), config.sunBloom ? 1.0f : 0.0f);
-            GL20.glUniform1f(GL20.glGetUniformLocation(programId, "uUseWater"), config.waterWaves ? 1.0f : 0.0f);
-            GL20.glUniform1f(GL20.glGetUniformLocation(programId, "uUseFoam"), config.shorelineFoam ? 1.0f : 0.0f);
-            GL20.glUniform1f(GL20.glGetUniformLocation(programId, "uUseReflections"), config.waterReflections ? 1.0f : 0.0f);
+            setUniform2f(activeProg, "uTexelSize", 1.0f / w, 1.0f / h);
+            setUniform1f(activeProg, "viewWidth", (float) w);
+            setUniform1f(activeProg, "viewHeight", (float) h);
+            setUniform1f(activeProg, "uTime", timeSec);
+            setUniform1f(activeProg, "frameTimeCounter", timeSec);
+            setUniform1f(activeProg, "near", 0.05f);
+            setUniform1f(activeProg, "far", 256.0f);
+            setUniform1f(activeProg, "uInWater", inWater ? 1.0f : 0.0f);
+            setUniform1i(activeProg, "isEyeInWater", inWater ? 1 : 0);
+            setUniform1f(activeProg, "uRain", rain);
+            setUniform1f(activeProg, "rainStrength", rain);
+            setUniform1f(activeProg, "uDayFactor", dayFactor);
+            setUniform1f(activeProg, "uExposure", loadedPack.exposure());
+            setUniform1f(activeProg, "uSaturation", loadedPack.saturation());
+            setUniform1f(activeProg, "uBloomStrength", loadedPack.bloomStrength());
+            setUniform1f(activeProg, "uSsaoStrength", loadedPack.ssaoStrength());
+            setUniform1f(activeProg, "uUseShadows", config.fakeGlobalIllumination ? 1.0f : 0.0f);
+            setUniform1f(activeProg, "uUseBloom", config.sunBloom ? 1.0f : 0.0f);
+            setUniform1f(activeProg, "uUseWater", config.waterWaves ? 1.0f : 0.0f);
+            setUniform1f(activeProg, "uUseFoam", config.shorelineFoam ? 1.0f : 0.0f);
+            setUniform1f(activeProg, "uUseReflections", config.waterReflections ? 1.0f : 0.0f);
 
             GL30.glBindVertexArray(vaoId);
             GL11.glDrawArrays(GL11.GL_TRIANGLES, 0, 3);
@@ -617,19 +681,31 @@ public final class LuminaShaderEngine {
         }
     }
 
+    private static void setUniform1i(int prog, String name, int val) {
+        int loc = GL20.glGetUniformLocation(prog, name);
+        if (loc >= 0) GL20.glUniform1i(loc, val);
+    }
+    private static void setUniform1f(int prog, String name, float val) {
+        int loc = GL20.glGetUniformLocation(prog, name);
+        if (loc >= 0) GL20.glUniform1f(loc, val);
+    }
+    private static void setUniform2f(int prog, String name, float x, float y) {
+        int loc = GL20.glGetUniformLocation(prog, name);
+        if (loc >= 0) GL20.glUniform2f(loc, x, y);
+    }
+    private static void setUniform3f(int prog, String name, float x, float y, float z) {
+        int loc = GL20.glGetUniformLocation(prog, name);
+        if (loc >= 0) GL20.glUniform3f(loc, x, y, z);
+    }
+    private static void setUniformMat4(int prog, String name, float[] mat) {
+        int loc = GL20.glGetUniformLocation(prog, name);
+        if (loc >= 0) GL20.glUniformMatrix4fv(loc, false, mat);
+    }
+
     public List<String> listAvailableShaderPacks(Path shaderPacksDir) {
         List<String> packs = new ArrayList<>();
         packs.add(BUILTIN_PACK);
-        if (shaderPacksDir != null && Files.isDirectory(shaderPacksDir)) {
-            try (var stream = Files.list(shaderPacksDir)) {
-                stream.forEach(p -> {
-                    String name = p.getFileName().toString();
-                    if (name.endsWith(".zip") || Files.isDirectory(p)) {
-                        packs.add(name);
-                    }
-                });
-            } catch (IOException ignored) {}
-        }
+        packs.addAll(LuminaShaderPackLoader.discoverAllPacks(shaderPacksDir).keySet());
         return packs;
     }
 
@@ -640,13 +716,15 @@ public final class LuminaShaderEngine {
     public void destroy() {
         if (!vulkanActive) {
             try { if (programId != 0) GL20.glDeleteProgram(programId); } catch (Throwable ignored) {}
+            try { if (externalProgramId != 0) GL20.glDeleteProgram(externalProgramId); } catch (Throwable ignored) {}
             try { if (vaoId != 0) GL30.glDeleteVertexArrays(vaoId); } catch (Throwable ignored) {}
             try { if (readFbo != 0) GL30.glDeleteFramebuffers(readFbo); } catch (Throwable ignored) {}
             try { if (copyFbo != 0) GL30.glDeleteFramebuffers(copyFbo); } catch (Throwable ignored) {}
             try { if (writeFbo != 0) GL30.glDeleteFramebuffers(writeFbo); } catch (Throwable ignored) {}
             try { if (copyColorTex != 0) GL11.glDeleteTextures(copyColorTex); } catch (Throwable ignored) {}
         }
-        programId = vaoId = readFbo = copyFbo = writeFbo = copyColorTex = cachedW = cachedH = cachedFmt = 0;
+        programId = externalProgramId = vaoId = readFbo = copyFbo = writeFbo = copyColorTex = cachedW = cachedH = cachedFmt = 0;
+        usingExternalCompiledShader = false;
         compiledOk = false;
     }
 }

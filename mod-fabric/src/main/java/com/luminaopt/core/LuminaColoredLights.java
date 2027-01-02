@@ -1,10 +1,16 @@
 package com.luminaopt.core;
 
+import com.luminaopt.client.LuminaConfig;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import org.joml.Vector3f;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -33,6 +39,12 @@ public final class LuminaColoredLights {
 
     private static final Map<Block, LightColor> BLOCK_COLORS = new HashMap<>();
     private static final Map<Item, LightColor> ITEM_COLORS = new HashMap<>();
+
+    private static final Vector3f SMOOTH_TINT = new Vector3f(1.0f, 0.85f, 0.68f);
+    private static float targetR = 1.0f, targetG = 0.85f, targetB = 0.68f;
+    private static boolean hasColoredSource = false;
+    private static int scanTick = 0;
+    private static final BlockPos.MutableBlockPos SCAN_POS = new BlockPos.MutableBlockPos();
 
     static {
         // Blue / Cyan emitters
@@ -100,5 +112,82 @@ public final class LuminaColoredLights {
     public static LightColor getItemColor(ItemStack stack) {
         if (stack == null || stack.isEmpty()) return WARM_GOLD;
         return ITEM_COLORS.getOrDefault(stack.getItem(), WARM_GOLD);
+    }
+
+    /**
+     * Scans nearby colored light-emitting blocks + held items (main & left hand)
+     * and smoothly updates the live RGB tint applied to Minecraft's Lightmap
+     * (works in 100% Vanilla without shaders, OpenGL, Vulkan, Sodium, AND external shaders!).
+     */
+    public static void tick(Minecraft client, LuminaConfig config) {
+        if (!config.coloredLights || client.player == null || client.level == null) {
+            hasColoredSource = false;
+            return;
+        }
+
+        if ((++scanTick & 3) == 0) {
+            LocalPlayer player = client.player;
+            ClientLevel level = client.level;
+            float sumR = 0f, sumG = 0f, sumB = 0f, totalWeight = 0f;
+
+            // 1. Handheld light emitter (main hand or off-hand) gets strong weight!
+            ItemStack main = player.getMainHandItem();
+            ItemStack off = player.getOffhandItem();
+            if (ITEM_COLORS.containsKey(main.getItem())) {
+                LightColor c = ITEM_COLORS.get(main.getItem());
+                sumR += c.r * 3.5f; sumG += c.g * 3.5f; sumB += c.b * 3.5f; totalWeight += 3.5f;
+            }
+            if (ITEM_COLORS.containsKey(off.getItem())) {
+                LightColor c = ITEM_COLORS.get(off.getItem());
+                sumR += c.r * 3.5f; sumG += c.g * 3.5f; sumB += c.b * 3.5f; totalWeight += 3.5f;
+            }
+
+            // 2. Scan nearby placed colored light blocks (radius 8, stride 1 in inner core, 2 outer)
+            int px = (int) Math.floor(player.getX());
+            int py = (int) Math.floor(player.getY() + 1.0);
+            int pz = (int) Math.floor(player.getZ());
+            for (int dx = -7; dx <= 7; dx += 1) {
+                for (int dy = -4; dy <= 4; dy += 1) {
+                    for (int dz = -7; dz <= 7; dz += 1) {
+                        SCAN_POS.set(px + dx, py + dy, pz + dz);
+                        Block b = level.getBlockState(SCAN_POS).getBlock();
+                        LightColor c = BLOCK_COLORS.get(b);
+                        if (c != null) {
+                            float distSq = dx * dx + dy * dy + dz * dz + 1.0f;
+                            float w = 10.0f / distSq;
+                            sumR += c.r * w;
+                            sumG += c.g * w;
+                            sumB += c.b * w;
+                            totalWeight += w;
+                        }
+                    }
+                }
+            }
+
+            if (totalWeight > 0.05f) {
+                targetR = Math.min(1.0f, sumR / totalWeight);
+                targetG = Math.min(1.0f, sumG / totalWeight);
+                targetB = Math.min(1.0f, sumB / totalWeight);
+                hasColoredSource = true;
+            } else {
+                hasColoredSource = false;
+            }
+        }
+
+        // Smoothly interpolate tint every tick so color transitions feel natural
+        float dstR = hasColoredSource ? targetR : 1.0f;
+        float dstG = hasColoredSource ? targetG : 0.88f;
+        float dstB = hasColoredSource ? targetB : 0.72f;
+        SMOOTH_TINT.x += (dstR - SMOOTH_TINT.x) * 0.14f;
+        SMOOTH_TINT.y += (dstG - SMOOTH_TINT.y) * 0.14f;
+        SMOOTH_TINT.z += (dstB - SMOOTH_TINT.z) * 0.14f;
+    }
+
+    public static boolean hasActiveColoredLight() {
+        return hasColoredSource;
+    }
+
+    public static Vector3f getSmoothBlockLightTint() {
+        return new Vector3f(SMOOTH_TINT);
     }
 }

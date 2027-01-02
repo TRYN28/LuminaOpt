@@ -2,6 +2,7 @@ package com.luminaopt.mixin;
 
 import com.luminaopt.client.LuminaConfig;
 import com.luminaopt.client.LuminaOptClient;
+import com.luminaopt.core.LuminaColoredLights;
 import com.luminaopt.core.LuminaDynamicLights;
 import com.luminaopt.core.LuminaZoomController;
 import net.minecraft.client.Minecraft;
@@ -19,6 +20,7 @@ public final class MinecraftTickMixin {
 
         LuminaOptClient.getWaterEffects().onClientTick(mc, cfg);
         LuminaDynamicLights.tick(mc, cfg);
+        LuminaColoredLights.tick(mc, cfg);
         LuminaZoomController.tick(mc, cfg);
 
         if (cfg.dynamicFps && !mc.isWindowActive()) {

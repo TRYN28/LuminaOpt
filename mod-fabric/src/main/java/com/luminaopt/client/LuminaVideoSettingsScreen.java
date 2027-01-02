@@ -173,10 +173,14 @@ public final class LuminaVideoSettingsScreen extends Screen {
                 b -> open(LuminaSubScreens.quickInfo(this, cfg))
         ).bounds(colR, y + step * 5, 150, 20).build());
 
-        // Row 7: Shaders... | Calidad...
+        // Row 7: Shaders... (opens Iris's real shader list when Iris is present!) | Calidad...
         this.addRenderableWidget(Button.builder(
                 Component.literal("Shaders..."),
-                b -> open(new LuminaShadersScreen(this, cfg))
+                b -> {
+                    if (!com.luminaopt.shader.IrisBridge.openIrisShaderScreen(this)) {
+                        open(new LuminaShadersScreen(this, cfg));
+                    }
+                }
         ).bounds(colL, y + step * 6, 150, 20).build());
 
         this.addRenderableWidget(Button.builder(

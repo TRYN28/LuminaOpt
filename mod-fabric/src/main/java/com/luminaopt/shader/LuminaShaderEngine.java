@@ -499,7 +499,8 @@ public final class LuminaShaderEngine {
     }
 
     public void applyFramePass(LuminaConfig config) {
-        if (!config.shadersEnabled) return;
+        // When Iris Shaders is loaded, let Iris's full G-buffer/Shadow pipeline render BSL/Sildur's/LuminaShader 100% natively!
+        if (IrisBridge.isIrisLoaded() || !config.shadersEnabled) return;
         initIfNeeded(config);
         if (!compiledOk || vulkanActive || programId == 0) return;
 

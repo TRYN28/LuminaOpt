@@ -17,13 +17,17 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
 public final class MinecraftScreenRedirectMixin {
     @ModifyVariable(method = "setScreen", at = @At("HEAD"), argsOnly = true)
     private Screen lumina$redirectVideoSettings(Screen screen) {
-        if (screen instanceof VideoSettingsScreen) {
-            if (LuminaVideoSettingsScreen.bypassRedirectOnce) {
-                LuminaVideoSettingsScreen.bypassRedirectOnce = false;
-                return screen;
+        if (screen != null) {
+            boolean isVideoScreen = (screen instanceof VideoSettingsScreen)
+                    || screen.getClass().getSimpleName().contains("SodiumOptions");
+            if (isVideoScreen) {
+                if (LuminaVideoSettingsScreen.bypassRedirectOnce) {
+                    LuminaVideoSettingsScreen.bypassRedirectOnce = false;
+                    return screen;
+                }
+                Minecraft mc = Minecraft.getInstance();
+                return new LuminaVideoSettingsScreen(mc.gui.screen(), mc.options);
             }
-            Minecraft mc = Minecraft.getInstance();
-            return new LuminaVideoSettingsScreen(mc.gui.screen(), mc.options);
         }
         return screen;
     }

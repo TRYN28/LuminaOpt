@@ -33,7 +33,7 @@ import java.util.function.BiConsumer;
  * - Installs ONLY LuminaOpt's 100% custom standalone engine (.jar) & built-in LuminaShader.zip!
  */
 public final class InstallEngine {
-    public static final String APP_VERSION = "3.9.0";
+    public static final String APP_VERSION = "4.0.0";
     public static final String[] SUPPORTED_VERSIONS = {
             "26.4.1", "26.4", "26.3", "26.2", "26.1.2", "26.1.1", "26.1"
     };
@@ -150,11 +150,12 @@ public final class InstallEngine {
         progress.accept(55, "Registrando perfil '" + profileDisplayName + "' en launcher_profiles.json...");
         registerLauncherProfile(opts.minecraftDir(), profileKey, profileDisplayName, targetVersionId, profileGameDir);
 
-        // Clean any older LuminaOpt jars in this profile's mods/ folder so upgrades never conflict
+        // Clean any older LuminaOpt / Sodium / Iris jars in this profile's mods/ folder so upgrades never conflict
         try (var stream = Files.list(modsDir)) {
-            stream.filter(p -> p.getFileName().toString().toLowerCase().startsWith("luminaopt-")
-                    && p.getFileName().toString().endsWith(".jar"))
-                  .forEach(p -> { try { Files.deleteIfExists(p); } catch (IOException ignored) {} });
+            stream.filter(p -> {
+                String n = p.getFileName().toString().toLowerCase();
+                return n.endsWith(".jar") && (n.startsWith("luminaopt-") || n.startsWith("sodium-") || n.startsWith("iris-") || n.startsWith("fabric-api-"));
+            }).forEach(p -> { try { Files.deleteIfExists(p); } catch (IOException ignored) {} });
         }
 
         // Extract the EXACT native mod jar for the chosen loader (Fabric / NeoForge / Forge)!
@@ -164,19 +165,38 @@ public final class InstallEngine {
             default -> "/assets/luminaopt-fabric.jar";
         };
         String modFileName = "luminaopt-" + loaderLower + "-" + APP_VERSION + "+" + opts.mcVersion() + ".jar";
-        progress.accept(70, "Instalando motor propio " + modFileName + " (nativo para " + loaderLower.toUpperCase() + ", cero mods de terceros)...");
+        progress.accept(62, "Instalando LuminaOpt " + APP_VERSION + " (" + loaderLower.toUpperCase() + ")...");
         extractResource(assetJar, modsDir.resolve(modFileName));
 
-        // Extract built-in LuminaShader.zip
-        progress.accept(82, "Instalando shaderpack propio LuminaShader.zip (OpenGL + Vulkan)...");
-        extractResource("/assets/LuminaShader.zip", shaderDir.resolve("LuminaShader.zip"));
+        // Automatically install native Sodium + Iris (+ Fabric API on Fabric) so external shaders (BSL, Sildur's, LuminaShader) render 100% natively!
+        if ("fabric".equals(loaderLower) || "neoforge".equals(loaderLower)) {
+            List<String> coreEngines = new ArrayList<>();
+            if ("fabric".equals(loaderLower)) coreEngines.add("fabric-api");
+            coreEngines.add("sodium");
+            coreEngines.add("iris");
+            int pct = 68;
+            for (String slug : coreEngines) {
+                progress.accept(pct, "Instalando motor de render/shaders (" + slug + " para " + opts.mcVersion() + ")...");
+                downloadFromModrinth(slug, opts.mcVersion(), loaderLower, modsDir);
+                pct += 6;
+            }
+        }
+
+        // Link profile shaderpacks/ directly to global .minecraft/shaderpacks (so BSL, Sildur's & all user packs appear automatically!)
+        progress.accept(86, "Vinculando .minecraft/shaderpacks e instalando LuminaShader.zip...");
         Path rootShaderDir = opts.minecraftDir().resolve("shaderpacks");
         Files.createDirectories(rootShaderDir);
         extractResource("/assets/LuminaShader.zip", rootShaderDir.resolve("LuminaShader.zip"));
+        linkOrSyncShaderPacks(rootShaderDir, shaderDir);
 
-        // Write LuminaOpt standalone configuration
-        progress.accept(92, "Guardando configuracion LuminaOpt (" + opts.backend() + ", " + opts.hardwarePreset() + ", " + opts.lodChunkDistance() + " Chunks LOD)...");
+        // Write LuminaOpt + Iris configuration
+        progress.accept(94, "Guardando configuracion LuminaOpt " + APP_VERSION + "...");
         writeLuminaConfig(configDir, opts);
+        if (!Files.exists(configDir.resolve("iris.properties"))) {
+            Files.writeString(configDir.resolve("iris.properties"),
+                    "shaderPack=LuminaShader.zip\nenableShaders=true\nallowUnknownShaders=true\n",
+                    StandardCharsets.UTF_8);
+        }
 
         progress.accept(100, "Instalacion completada! Abre tu Minecraft Launcher y elige '" + profileDisplayName + "' (version: " + targetVersionId + ").");
     }
@@ -366,6 +386,73 @@ public final class InstallEngine {
                 isIgpu ? "false" : "true"
         );
         Files.writeString(configDir.resolve("luminaopt.properties"), cfg, StandardCharsets.UTF_8);
+    }
+
+    @SuppressWarnings("unchecked")
+    private boolean downloadFromModrinth(String slug, String mcVersion, String loader, Path modsDir) {
+        try {
+            String loadersParam = URLEncoder.encode("[\"" + loader.toLowerCase() + "\"]", StandardCharsets.UTF_8);
+            String versionsParam = URLEncoder.encode("[\"" + mcVersion + "\"]", StandardCharsets.UTF_8);
+            String url = "https://api.modrinth.com/v2/project/" + slug + "/version?loaders=" + loadersParam + "&game_versions=" + versionsParam;
+            HttpResponse<String> resp = http.send(
+                    HttpRequest.newBuilder(URI.create(url)).header("User-Agent", USER_AGENT).GET().build(),
+                    HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() != 200) return false;
+            List<Object> versions = (List<Object>) MiniJson.parse(resp.body());
+            if (versions == null || versions.isEmpty()) return false;
+            Map<String, Object> latest = (Map<String, Object>) versions.get(0);
+            List<Object> files = (List<Object>) latest.get("files");
+            if (files == null || files.isEmpty()) return false;
+            Map<String, Object> primary = (Map<String, Object>) files.get(0);
+            for (Object fo : files) {
+                Map<String, Object> f = (Map<String, Object>) fo;
+                if (Boolean.TRUE.equals(f.get("primary"))) { primary = f; break; }
+            }
+            String fileUrl = String.valueOf(primary.get("url"));
+            String fileName = String.valueOf(primary.get("filename"));
+            Path dest = modsDir.resolve(fileName);
+            HttpResponse<Path> dl = http.send(
+                    HttpRequest.newBuilder(URI.create(fileUrl)).header("User-Agent", USER_AGENT).GET().build(),
+                    HttpResponse.BodyHandlers.ofFile(dest));
+            return dl.statusCode() == 200 && Files.size(dest) > 1024;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private void linkOrSyncShaderPacks(Path globalShaderDir, Path profileShaderDir) {
+        if (globalShaderDir.toAbsolutePath().equals(profileShaderDir.toAbsolutePath())) return;
+        try {
+            String os = System.getProperty("os.name", "").toLowerCase();
+            if (os.contains("win")) {
+                // If profileShaderDir is an empty normal folder, replace with a live NTFS Junction to .minecraft\shaderpacks!
+                if (Files.isDirectory(profileShaderDir) && !Files.isSymbolicLink(profileShaderDir)) {
+                    try (var s = Files.list(profileShaderDir)) {
+                        if (s.findAny().isEmpty()) {
+                            Files.deleteIfExists(profileShaderDir);
+                            Process p = new ProcessBuilder("cmd", "/c", "mklink", "/J",
+                                    profileShaderDir.toAbsolutePath().toString(),
+                                    globalShaderDir.toAbsolutePath().toString()).start();
+                            if (p.waitFor() == 0 && Files.isDirectory(profileShaderDir)) {
+                                return;
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+
+        // Fallback: copy all shaderpacks (.zip) from global .minecraft/shaderpacks into profile/shaderpacks
+        try {
+            Files.createDirectories(profileShaderDir);
+            try (var s = Files.list(globalShaderDir)) {
+                s.filter(Files::isRegularFile).forEach(src -> {
+                    try {
+                        Files.copy(src, profileShaderDir.resolve(src.getFileName()), StandardCopyOption.REPLACE_EXISTING);
+                    } catch (IOException ignored) {}
+                });
+            }
+        } catch (IOException ignored) {}
     }
 
     private void extractResource(String resourcePath, Path destination) throws IOException {

@@ -12,6 +12,7 @@ out vec2 texcoord;
 out vec4 glcolor;
 out vec3 worldNormal;
 out vec3 viewPos;
+out float blockIdOut;
 
 void main() {
     texcoord = (gl_TextureMatrix[0] * gl_MultiTexCoord0).xy;
@@ -30,6 +31,7 @@ void main() {
     #endif
 
     viewPos = position.xyz;
+    blockIdOut = mc_Entity.x;
     worldNormal = normalize(mat3(gbufferModelViewInverse) * (gl_NormalMatrix * gl_Normal));
     gl_Position = gl_ProjectionMatrix * position;
 }

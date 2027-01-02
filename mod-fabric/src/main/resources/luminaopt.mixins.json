@@ -15,7 +15,8 @@
     "BlockLightDynamicMixin",
     "CameraZoomMixin",
     "ClientChunkRetainMixin",
-    "OptionsRenderDistanceMixin"
+    "OptionsRenderDistanceMixin",
+    "SodiumLightDynamicMixin"
   ],
   "injectors": {
     "defaultRequire": 1

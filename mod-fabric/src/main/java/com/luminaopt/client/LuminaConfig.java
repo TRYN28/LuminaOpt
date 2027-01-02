@@ -94,6 +94,7 @@ public final class LuminaConfig {
     public boolean customItems = true;
     public boolean customEntityModels = true;
     public boolean customGuis = true;
+    public boolean coloredLights = true;
 
     // Animations (all 18 OptiFine options)
     public boolean animWater = true;
@@ -189,7 +190,7 @@ public final class LuminaConfig {
         shorelineFoam = waterWaves = waterReflections = fakeGlobalIllumination = sunBloom = true;
         treesQuality = fogQuality = QualityLevel.FANCY;
         skyEnabled = sunMoonEnabled = starsEnabled = showCapes = heldItemTooltips = swampColors = vignetteEnabled = alternateBlocks = waterSplashEffects = true;
-        emissiveTextures = randomMobs = customFonts = customColors = connectedTextures = customSky = customItems = customEntityModels = customGuis = true;
+        emissiveTextures = randomMobs = customFonts = customColors = connectedTextures = customSky = customItems = customEntityModels = customGuis = coloredLights = true;
         betterGrass = betterSnow = naturalTextures = false;
         setAllAnimations(true);
         fastMath = smoothWorld = lazyChunkLoading = chunkBuilderAlways = occlusionCulling = particleCulling = true;
@@ -231,6 +232,7 @@ public final class LuminaConfig {
             dynamicFps = Boolean.parseBoolean(p.getProperty("dynamicFps", "true"));
             zoomEnabled = Boolean.parseBoolean(p.getProperty("zoomEnabled", "true"));
             quickInfoEnabled = Boolean.parseBoolean(p.getProperty("quickInfoEnabled", "false"));
+            coloredLights = Boolean.parseBoolean(p.getProperty("coloredLights", "true"));
         } catch (Exception ignored) {}
     }
 
@@ -258,6 +260,7 @@ public final class LuminaConfig {
         p.setProperty("dynamicFps", Boolean.toString(dynamicFps));
         p.setProperty("zoomEnabled", Boolean.toString(zoomEnabled));
         p.setProperty("quickInfoEnabled", Boolean.toString(quickInfoEnabled));
+        p.setProperty("coloredLights", Boolean.toString(coloredLights));
         try {
             Files.createDirectories(configFile.getParent());
             try (OutputStream out = Files.newOutputStream(configFile)) {

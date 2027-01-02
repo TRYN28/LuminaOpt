@@ -172,6 +172,8 @@ public final class LuminaSubScreens {
                 toggle(() -> "Objetos pers.: " + yn(cfg.customItems), () -> cfg.customItems = !cfg.customItems),
                 toggle(() -> "Custom Entity Mod: " + yn(cfg.customEntityModels), () -> cfg.customEntityModels = !cfg.customEntityModels),
                 toggle(() -> "Custom GUIs: " + yn(cfg.customGuis), () -> cfg.customGuis = !cfg.customGuis),
+                toggle(() -> "Iluminación por color: " + yn(cfg.coloredLights), () -> cfg.coloredLights = !cfg.coloredLights),
+                toggle(() -> "Chapuzón agua: " + yn(cfg.waterSplashEffects), () -> cfg.waterSplashEffects = !cfg.waterSplashEffects),
                 slider(LuminaSlider.fromInt(cfg.distortionPct, 0, 100),
                         v -> "Efectos distorsión: " + LuminaSlider.toInt(v, 0, 100) + " %",
                         v -> { cfg.distortionPct = LuminaSlider.toInt(v, 0, 100); cfg.save(); }),

@@ -20,6 +20,7 @@ in vec2 texcoord;
 in vec4 glcolor;
 in vec3 worldNormal;
 in vec3 viewPos;
+in float blockIdOut;
 
 /* DRAWBUFFERS:01 */
 layout(location = 0) out vec4 fragColor;
@@ -86,9 +87,31 @@ void main() {
     float direct = nDotL * shadowVis * dayFactor * lmcoord.y * (1.0 - rainStrength * 0.65);
     vec3 lighting = light * mix(ambientTint, sunTint * 1.25, direct);
 
-    // Block Light Recognition (Torches, Lanterns, Glowstone, Campfires, etc.)
+    // Colored Block Light Emission (Blue Soul/Sea, Red Redstone/Magma, Purple Amethyst/Portal, Green Froglight/Pickle, Gold Torch/Glowstone, White Beacon/EndRod!)
     float blockLight = lmcoord.x;
-    lighting += vec3(1.0, 0.58, 0.22) * pow(blockLight, 2.4) * 0.55 * BLOCKLIGHT_WARMTH;
+    vec3 emitterTint = vec3(1.0, 0.58, 0.22); // Default warm gold
+    int bid = int(blockIdOut + 0.5);
+    if (bid == 10010) {
+        emitterTint = vec3(0.22, 0.85, 1.00); // Blue / Cyan
+        color.rgb = mix(color.rgb, emitterTint * 1.45, 0.45);
+    } else if (bid == 10011) {
+        emitterTint = vec3(1.00, 0.20, 0.16); // Red
+        color.rgb = mix(color.rgb, emitterTint * 1.45, 0.45);
+    } else if (bid == 10012) {
+        emitterTint = vec3(0.80, 0.34, 1.00); // Purple / Magenta
+        color.rgb = mix(color.rgb, emitterTint * 1.45, 0.45);
+    } else if (bid == 10013) {
+        emitterTint = vec3(0.28, 1.00, 0.48); // Green / Emerald
+        color.rgb = mix(color.rgb, emitterTint * 1.45, 0.45);
+    } else if (bid == 10015) {
+        emitterTint = vec3(0.96, 0.98, 1.00); // Pure White
+        color.rgb = mix(color.rgb, emitterTint * 1.45, 0.35);
+    } else if (blockLight > 0.25) {
+        // Infer nearby colored block tint softly from surface hue when close to colored emitters
+        if (color.b > color.r * 1.35 && color.b > 0.35) emitterTint = mix(emitterTint, vec3(0.28, 0.82, 1.0), 0.55);
+        else if (color.r > color.g * 1.6 && color.r > 0.45) emitterTint = mix(emitterTint, vec3(1.0, 0.25, 0.20), 0.45);
+    }
+    lighting += emitterTint * pow(blockLight, 2.2) * 0.62 * BLOCKLIGHT_WARMTH;
 
     // Handheld Dynamic Light (Main Hand + Left/Off Hand!)
     #ifdef DYNAMIC_HAND_LIGHT

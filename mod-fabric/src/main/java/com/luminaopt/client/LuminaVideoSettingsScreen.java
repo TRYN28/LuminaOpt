@@ -8,8 +8,8 @@ import net.minecraft.network.chat.Component;
 
 /**
  * Exact OptiFine-style "Opciones de gráficos" screen replacing Minecraft's VideoSettingsScreen.
- * Uses native Minecraft sliders (AbstractSliderButton) for Plantilla, Renderizado (2-200 chunks),
- * Simulación, Suavizado de iluminación (0-100%), FPS máximos, and Brillo — matching OptiFine 1:1!
+ * Includes native sliders for Plantilla, Renderizado (2-200 chunks), Simulación,
+ * Suavizado de iluminación, FPS máximos, Brillo (0%..150% Extra Claro), and Saturación (-100%..+200%, 0% Default)!
  */
 public final class LuminaVideoSettingsScreen extends Screen {
     public static boolean bypassRedirectOnce = false;
@@ -29,8 +29,8 @@ public final class LuminaVideoSettingsScreen extends Screen {
     protected void init() {
         int colL = this.width / 2 - 155;
         int colR = this.width / 2 + 5;
-        int y = this.height / 6 - 10;
-        int step = 22;
+        int y = Math.max(20, this.height / 6 - 16);
+        int step = 21;
 
         // Row 1: Plantilla (Slider) | Renderizado 2..200 chunks (Slider)
         LuminaConfig.Preset[] presets = LuminaConfig.Preset.values();
@@ -92,10 +92,7 @@ public final class LuminaVideoSettingsScreen extends Screen {
                 colL, y + step * 2, 150, 20,
                 LuminaSlider.fromInt(cfg.smoothLightingLevel, 0, 100),
                 v -> "Suavizado de iluminación: " + LuminaSlider.toInt(v, 0, 100) + "%",
-                v -> {
-                    cfg.smoothLightingLevel = LuminaSlider.toInt(v, 0, 100);
-                    cfg.save();
-                }
+                v -> { cfg.smoothLightingLevel = LuminaSlider.toInt(v, 0, 100); cfg.save(); }
         ));
 
         int curFps = options.framerateLimit().get();
@@ -131,17 +128,23 @@ public final class LuminaVideoSettingsScreen extends Screen {
                 }
         ).bounds(colR, y + step * 3, 150, 20).build());
 
-        // Row 5: Brillo (Slider) | Dynamic Lights (Toggle)
+        // Row 5: Brillo 0..150% (Extra Claro!) | Dynamic Lights (Toggle)
         this.addRenderableWidget(new LuminaSlider(
                 colL, y + step * 4, 150, 20,
-                options.gamma().get(),
+                LuminaSlider.fromInt(cfg.brightnessPct, 0, 150),
                 v -> {
-                    int pct = (int) Math.round(v * 100.0);
+                    int pct = LuminaSlider.toInt(v, 0, 150);
                     if (pct <= 0) return "Brillo: Oscuro";
-                    if (pct >= 100) return "Brillo: Claro";
+                    if (pct == 100) return "Brillo: Claro";
+                    if (pct > 100) return "Brillo: +" + pct + "% (Extra)";
                     return "Brillo: +" + pct + "%";
                 },
-                v -> options.gamma().set(v)
+                v -> {
+                    int pct = LuminaSlider.toInt(v, 0, 150);
+                    cfg.brightnessPct = pct;
+                    options.gamma().set(Math.min(1.0, pct / 100.0));
+                    cfg.save();
+                }
         ));
 
         this.addRenderableWidget(Button.builder(
@@ -153,21 +156,27 @@ public final class LuminaVideoSettingsScreen extends Screen {
                 }
         ).bounds(colR, y + step * 4, 150, 20).build());
 
-        // Row 6: Shaders... | Quick Info...
-        this.addRenderableWidget(Button.builder(
-                Component.literal("Shaders..."),
-                b -> open(new LuminaShadersScreen(this, cfg))
-        ).bounds(colL, y + step * 5, 150, 20).build());
+        // Row 6: Saturación -100%..+200% (0% = Default!) | Quick Info...
+        this.addRenderableWidget(new LuminaSlider(
+                colL, y + step * 5, 150, 20,
+                LuminaSlider.fromInt(cfg.saturationPct, -100, 200),
+                v -> {
+                    int sat = LuminaSlider.toInt(v, -100, 200);
+                    if (sat == 0) return "Saturación: 0% (Default)";
+                    return "Saturación: " + (sat > 0 ? "+" + sat + "%" : sat + "%");
+                },
+                v -> { cfg.saturationPct = LuminaSlider.toInt(v, -100, 200); cfg.save(); }
+        ));
 
         this.addRenderableWidget(Button.builder(
                 Component.literal("Quick Info..."),
                 b -> open(LuminaSubScreens.quickInfo(this, cfg))
         ).bounds(colR, y + step * 5, 150, 20).build());
 
-        // Row 7: Detalles... | Calidad...
+        // Row 7: Shaders... | Calidad...
         this.addRenderableWidget(Button.builder(
-                Component.literal("Detalles..."),
-                b -> open(LuminaSubScreens.details(this, options, cfg))
+                Component.literal("Shaders..."),
+                b -> open(new LuminaShadersScreen(this, cfg))
         ).bounds(colL, y + step * 6, 150, 20).build());
 
         this.addRenderableWidget(Button.builder(
@@ -175,10 +184,10 @@ public final class LuminaVideoSettingsScreen extends Screen {
                 b -> open(LuminaSubScreens.quality(this, cfg))
         ).bounds(colR, y + step * 6, 150, 20).build());
 
-        // Row 8: Animaciones... | Rendimiento...
+        // Row 8: Detalles... | Rendimiento...
         this.addRenderableWidget(Button.builder(
-                Component.literal("Animaciones..."),
-                b -> open(LuminaSubScreens.animations(this, cfg))
+                Component.literal("Detalles..."),
+                b -> open(LuminaSubScreens.details(this, options, cfg))
         ).bounds(colL, y + step * 7, 150, 20).build());
 
         this.addRenderableWidget(Button.builder(
@@ -186,7 +195,19 @@ public final class LuminaVideoSettingsScreen extends Screen {
                 b -> open(LuminaSubScreens.performance(this, cfg))
         ).bounds(colR, y + step * 7, 150, 20).build());
 
-        // Row 9: Vanilla... (includes OpenGL/Vulkan API!) | Otro...
+        // Row 9: Animaciones... | Otro...
+        this.addRenderableWidget(Button.builder(
+                Component.literal("Animaciones..."),
+                b -> open(LuminaSubScreens.animations(this, cfg))
+        ).bounds(colL, y + step * 8, 150, 20).build());
+
+        this.addRenderableWidget(Button.builder(
+                Component.literal("Otro..."),
+                b -> open(LuminaSubScreens.other(this, cfg))
+        ).bounds(colR, y + step * 8, 150, 20).build());
+
+        // Bottom: Vanilla... (left) | Aceptar (right)
+        int bottomY = Math.min(this.height - 24, y + step * 9 + 4);
         this.addRenderableWidget(Button.builder(
                 Component.literal("Vanilla..."),
                 b -> {
@@ -195,18 +216,12 @@ public final class LuminaVideoSettingsScreen extends Screen {
                         this.minecraft.gui.setScreen(new VideoSettingsScreen(this, this.minecraft, this.options));
                     }
                 }
-        ).bounds(colL, y + step * 8, 150, 20).build());
+        ).bounds(colL, bottomY, 150, 20).build());
 
-        this.addRenderableWidget(Button.builder(
-                Component.literal("Otro..."),
-                b -> open(LuminaSubScreens.other(this, cfg))
-        ).bounds(colR, y + step * 8, 150, 20).build());
-
-        // Bottom: Aceptar
         this.addRenderableWidget(Button.builder(
                 Component.literal("Aceptar"),
                 b -> onClose()
-        ).bounds(this.width / 2 - 100, Math.min(this.height - 26, y + step * 9 + 4), 200, 20).build());
+        ).bounds(colR, bottomY, 150, 20).build());
     }
 
     private void open(Screen screen) {

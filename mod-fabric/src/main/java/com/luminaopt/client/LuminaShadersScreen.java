@@ -1,5 +1,6 @@
 package com.luminaopt.client;
 
+import com.luminaopt.shader.LuminaShaderEngine;
 import com.luminaopt.shader.LuminaShaderPackLoader;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
@@ -7,131 +8,160 @@ import net.minecraft.network.chat.Component;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Native OptiFine-style Shaders Screen:
- * - Auto-discovers external .zip files AND unzipped shader folders from BOTH
- *   <.minecraft>/shaderpacks AND <profile>/shaderpacks!
- * - Includes "Carpeta de Shaders..." button to open .minecraft/shaderpacks directly.
- * - Includes live hot-reload ("Recargar Shaders") and individual quality toggles.
+ * OptiFine/Iris-style Shaders Screen with a real clickable & scrollable shader list:
+ * - Left panel: List of all available shaders ((DESACTIVADO), LuminaShader (Integrado),
+ *   and every .zip or unzipped folder in .minecraft/shaderpacks!). Click to select!
+ * - Right panel: Shader quality options + Saturation slider (-100%..+200%).
+ * - Bottom: "Carpeta de Shaders...", "Recargar", and "Aceptar" (applies selected shader
+ *   with a real Minecraft reload screen!).
  */
 public final class LuminaShadersScreen extends Screen {
+    private static final String OFF_ITEM = "(DESACTIVADO)";
+    private static final int VISIBLE_ROWS = 6;
+
     private final Screen parent;
     private final LuminaConfig config;
+    private String pendingSelection;
+    private int scrollOffset = 0;
 
     public LuminaShadersScreen(Screen parent, LuminaConfig config) {
-        super(Component.literal("LuminaOpt — Shaders"));
+        super(Component.literal("Shaders"));
         this.parent = parent;
         this.config = config;
+        this.pendingSelection = config.shadersEnabled ? config.activeShaderPack : OFF_ITEM;
     }
 
     @Override
     protected void init() {
-        int colLeft = this.width / 2 - 155;
-        int colRight = this.width / 2 + 5;
-        int y = this.height / 6 + 2;
-        int row = 24;
-
-        List<String> packs = LuminaOptClient.getShaderEngine().listAvailableShaderPacks(config.getShaderPacksDir());
-        if (!packs.contains(config.activeShaderPack) && !packs.isEmpty()) {
-            config.activeShaderPack = packs.get(0);
+        List<String> items = new ArrayList<>();
+        items.add(OFF_ITEM);
+        items.addAll(LuminaOptClient.getShaderEngine().listAvailableShaderPacks(config.getShaderPacksDir()));
+        if (!items.contains(pendingSelection)) {
+            pendingSelection = LuminaShaderEngine.BUILTIN_PACK;
         }
 
-        // Row 1: Shaders ON/OFF | Select Active ShaderPack (.zip or folder!)
-        this.addRenderableWidget(Button.builder(
-                Component.literal("Shaders: " + (config.shadersEnabled ? "ACTIVADOS" : "DESACTIVADOS")),
-                btn -> {
-                    config.shadersEnabled = !config.shadersEnabled;
-                    config.save();
-                    triggerFullShaderReload();
-                }
-        ).bounds(colLeft, y, 150, 20).build());
+        int maxScroll = Math.max(0, items.size() - VISIBLE_ROWS);
+        scrollOffset = Math.max(0, Math.min(scrollOffset, maxScroll));
 
-        this.addRenderableWidget(Button.builder(
-                Component.literal("Pack (" + packs.size() + "): " + trimName(config.activeShaderPack, 14)),
-                btn -> {
-                    int idx = packs.indexOf(config.activeShaderPack);
-                    config.activeShaderPack = packs.get((idx + 1) % packs.size());
-                    config.save();
-                    triggerFullShaderReload();
-                }
-        ).bounds(colRight, y, 150, 20).build());
+        int listX = this.width / 2 - 190;
+        int listW = 215;
+        int optX = this.width / 2 + 35;
+        int optW = 155;
+        int topY = 30;
+        int rowH = 22;
 
-        // Row 2: Shoreline Foam | Water Waves
+        // Left: Clickable Shader List
+        for (int i = 0; i < VISIBLE_ROWS; i++) {
+            int idx = scrollOffset + i;
+            if (idx >= items.size()) break;
+            String packName = items.get(idx);
+            boolean selected = packName.equals(pendingSelection);
+            String display = selected ? ("► " + trimName(packName, 24) + " ◄") : trimName(packName, 28);
+
+            this.addRenderableWidget(Button.builder(
+                    Component.literal(display),
+                    b -> {
+                        pendingSelection = packName;
+                        this.rebuildWidgets();
+                    }
+            ).bounds(listX, topY + i * rowH, listW, 20).build());
+        }
+
+        // Scroll controls if list has more than VISIBLE_ROWS items
+        if (items.size() > VISIBLE_ROWS) {
+            int scrollY = topY + VISIBLE_ROWS * rowH + 2;
+            this.addRenderableWidget(Button.builder(Component.literal("▲ Subir"), b -> {
+                if (scrollOffset > 0) { scrollOffset--; this.rebuildWidgets(); }
+            }).bounds(listX, scrollY, 105, 18).build());
+
+            this.addRenderableWidget(Button.builder(Component.literal("▼ Bajar"), b -> {
+                if (scrollOffset < maxScroll) { scrollOffset++; this.rebuildWidgets(); }
+            }).bounds(listX + 110, scrollY, 105, 18).build());
+        }
+
+        // Right: Live Shader Options
         this.addRenderableWidget(Button.builder(
-                Component.literal("Espuma en Orillas: " + (config.shorelineFoam ? "SÍ" : "NO")),
-                btn -> {
-                    config.shorelineFoam = !config.shorelineFoam;
-                    config.save();
-                    btn.setMessage(Component.literal("Espuma en Orillas: " + (config.shorelineFoam ? "SÍ" : "NO")));
-                }
-        ).bounds(colLeft, y + row + 4, 150, 20).build());
+                Component.literal("Sombras 3D: " + (config.fakeGlobalIllumination ? "SÍ" : "NO")),
+                b -> { config.fakeGlobalIllumination = !config.fakeGlobalIllumination; config.save(); this.rebuildWidgets(); }
+        ).bounds(optX, topY, optW, 20).build());
 
         this.addRenderableWidget(Button.builder(
                 Component.literal("Ondas y Agua 3D: " + (config.waterWaves ? "SÍ" : "NO")),
-                btn -> {
-                    config.waterWaves = !config.waterWaves;
-                    config.save();
-                    btn.setMessage(Component.literal("Ondas y Agua 3D: " + (config.waterWaves ? "SÍ" : "NO")));
-                }
-        ).bounds(colRight, y + row + 4, 150, 20).build());
-
-        // Row 3: Water Reflections | Ray-Marched Shadows
-        this.addRenderableWidget(Button.builder(
-                Component.literal("Reflejos Agua SSR: " + (config.waterReflections ? "SÍ" : "NO")),
-                btn -> {
-                    config.waterReflections = !config.waterReflections;
-                    config.save();
-                    btn.setMessage(Component.literal("Reflejos Agua SSR: " + (config.waterReflections ? "SÍ" : "NO")));
-                }
-        ).bounds(colLeft, y + row * 2 + 4, 150, 20).build());
+                b -> { config.waterWaves = !config.waterWaves; config.save(); this.rebuildWidgets(); }
+        ).bounds(optX, topY + rowH, optW, 20).build());
 
         this.addRenderableWidget(Button.builder(
-                Component.literal("Sombras 3D: " + (config.fakeGlobalIllumination ? "SÍ" : "NO")),
-                btn -> {
-                    config.fakeGlobalIllumination = !config.fakeGlobalIllumination;
-                    config.save();
-                    btn.setMessage(Component.literal("Sombras 3D: " + (config.fakeGlobalIllumination ? "SÍ" : "NO")));
-                }
-        ).bounds(colRight, y + row * 2 + 4, 150, 20).build());
-
-        // Row 4: Sun & Emissive Bloom | Hot-Reload Shaders
-        this.addRenderableWidget(Button.builder(
-                Component.literal("Bloom y Emisivos: " + (config.sunBloom ? "SÍ" : "NO")),
-                btn -> {
-                    config.sunBloom = !config.sunBloom;
-                    config.save();
-                    btn.setMessage(Component.literal("Bloom y Emisivos: " + (config.sunBloom ? "SÍ" : "NO")));
-                }
-        ).bounds(colLeft, y + row * 3 + 4, 150, 20).build());
+                Component.literal("Espuma Orillas: " + (config.shorelineFoam ? "SÍ" : "NO")),
+                b -> { config.shorelineFoam = !config.shorelineFoam; config.save(); this.rebuildWidgets(); }
+        ).bounds(optX, topY + rowH * 2, optW, 20).build());
 
         this.addRenderableWidget(Button.builder(
-                Component.literal("Recargar Shaders"),
-                btn -> {
-                    config.save();
-                    triggerFullShaderReload();
-                }
-        ).bounds(colRight, y + row * 3 + 4, 150, 20).build());
+                Component.literal("Reflejos SSR: " + (config.waterReflections ? "SÍ" : "NO")),
+                b -> { config.waterReflections = !config.waterReflections; config.save(); this.rebuildWidgets(); }
+        ).bounds(optX, topY + rowH * 3, optW, 20).build());
 
-        // Row 5: Open .minecraft/shaderpacks Folder! | Done
+        this.addRenderableWidget(Button.builder(
+                Component.literal("Bloom Emisivos: " + (config.sunBloom ? "SÍ" : "NO")),
+                b -> { config.sunBloom = !config.sunBloom; config.save(); this.rebuildWidgets(); }
+        ).bounds(optX, topY + rowH * 4, optW, 20).build());
+
+        this.addRenderableWidget(new LuminaSlider(
+                optX, topY + rowH * 5, optW, 20,
+                LuminaSlider.fromInt(config.saturationPct, -100, 200),
+                v -> {
+                    int s = LuminaSlider.toInt(v, -100, 200);
+                    return "Saturación: " + (s == 0 ? "0% (Def.)" : (s > 0 ? "+" + s + "%" : s + "%"));
+                },
+                v -> { config.saturationPct = LuminaSlider.toInt(v, -100, 200); config.save(); }
+        ));
+
+        // Bottom bar: Carpeta de Shaders... | Recargar | Aceptar (applies selected shader!)
+        int bottomY = this.height - 28;
         this.addRenderableWidget(Button.builder(
                 Component.literal("Carpeta de Shaders..."),
-                btn -> openShadersFolder()
-        ).bounds(colLeft, y + row * 4 + 12, 150, 20).build());
+                b -> openShadersFolder()
+        ).bounds(this.width / 2 - 190, bottomY, 130, 20).build());
+
+        this.addRenderableWidget(Button.builder(
+                Component.literal("Recargar"),
+                b -> applySelectedAndReload(false)
+        ).bounds(this.width / 2 - 52, bottomY, 100, 20).build());
 
         this.addRenderableWidget(Button.builder(
                 Component.literal("Aceptar"),
-                btn -> onClose()
-        ).bounds(colRight, y + row * 4 + 12, 150, 20).build());
+                b -> applySelectedAndReload(true)
+        ).bounds(this.width / 2 + 56, bottomY, 134, 20).build());
     }
 
-    private void triggerFullShaderReload() {
-        LuminaOptClient.getShaderEngine().reload();
-        if (this.minecraft != null) {
-            this.minecraft.reloadResourcePacks();
+    private void applySelectedAndReload(boolean closeAfter) {
+        boolean prevEnabled = config.shadersEnabled;
+        String prevPack = config.activeShaderPack;
+
+        if (OFF_ITEM.equals(pendingSelection)) {
+            config.shadersEnabled = false;
+        } else {
+            config.shadersEnabled = true;
+            config.activeShaderPack = pendingSelection;
         }
-        this.rebuildWidgets();
+        config.save();
+
+        boolean changed = (prevEnabled != config.shadersEnabled) || !pendingSelection.equals(prevPack);
+        LuminaOptClient.getShaderEngine().reload();
+
+        if (this.minecraft != null) {
+            if (changed || !closeAfter) {
+                this.minecraft.reloadResourcePacks();
+            }
+            if (closeAfter) {
+                this.minecraft.gui.setScreen(parent);
+            } else {
+                this.rebuildWidgets();
+            }
+        }
     }
 
     private void openShadersFolder() {

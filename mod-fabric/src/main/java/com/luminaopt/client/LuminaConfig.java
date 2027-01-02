@@ -8,7 +8,7 @@ import java.nio.file.Path;
 import java.util.Properties;
 
 /**
- * Complete OptiFine-style configuration for LuminaOpt 3.0 (100% Standalone).
+ * Complete OptiFine-style configuration for LuminaOpt 3.9 (100% Standalone).
  */
 public final class LuminaConfig {
     public enum Preset {
@@ -30,9 +30,9 @@ public final class LuminaConfig {
     }
 
     public enum QualityLevel {
-        DEFAULT("Por defecto"),
         FAST("Rápidos"),
-        FANCY("Detallados");
+        FANCY("Detallados"),
+        DEFAULT("Por defecto");
         public final String label;
         QualityLevel(String label) { this.label = label; }
         public QualityLevel next() { return values()[(ordinal() + 1) % values().length]; }
@@ -41,7 +41,9 @@ public final class LuminaConfig {
     // Main Video Settings
     public Preset preset = Preset.CUSTOM;
     public int smoothLightingLevel = 100; // 0..100%
-    public int lodChunkDistance = 200;    // Up to 200 chunks
+    public int brightnessPct = 100;       // 0..150% (extra bright support!)
+    public int saturationPct = 0;         // -100%..+200% (0% = Default!)
+    public int lodChunkDistance = 200;    // 2..200 chunks
     public DynamicLightsMode dynamicLights = DynamicLightsMode.FANCY;
 
     // Shaders
@@ -53,12 +55,13 @@ public final class LuminaConfig {
     public boolean fakeGlobalIllumination = true;
     public boolean sunBloom = true;
 
-    // Details
+    // Details (all 18 OptiFine options)
     public QualityLevel treesQuality = QualityLevel.FANCY;
     public int cloudHeightPct = 0;        // 0 = NO, 1..100%
     public int cloudDistance = 64;        // 2..128 chunks
     public int weatherRadius = 10;        // 3..10
-    public int chunkFadeMs = 750;         // 0..2000 ms (0.75s)
+    public int fogStartTenths = 8;        // 2..8 (0.2..0.8)
+    public int chunkFadeMs = 750;         // 0..2000 ms
     public int entityDistancePct = 100;   // 50..500%
     public int biomeBlend = 0;            // 0 = NO, 1..7 (3x3..15x15)
     public boolean skyEnabled = true;
@@ -66,11 +69,15 @@ public final class LuminaConfig {
     public boolean starsEnabled = true;
     public QualityLevel fogQuality = QualityLevel.FANCY;
     public boolean showCapes = true;
+    public boolean heldItemTooltips = true;
+    public boolean swampColors = true;
     public boolean vignetteEnabled = true;
+    public boolean alternateBlocks = true;
     public boolean waterSplashEffects = true;
 
-    // Quality
-    public int mipmapLevel = 4;           // 0..4 (Maximum)
+    // Quality (all 18 OptiFine options)
+    public int mipmapLevel = 4;           // 0..4
+    public int mipmapType = 0;            // 0=Más cercano, 1=Lineal, 2=Bilineal, 3=Trilineal
     public int anisotropicFilter = 0;     // 0, 2, 4, 8, 16
     public int antiAliasing = 0;          // 0, 2, 4, 6, 8, 12, 16
     public int distortionPct = 100;       // 0..100%
@@ -82,36 +89,64 @@ public final class LuminaConfig {
     public boolean customFonts = true;
     public boolean customColors = true;
     public boolean connectedTextures = true;
+    public boolean naturalTextures = false;
     public boolean customSky = true;
     public boolean customItems = true;
     public boolean customEntityModels = true;
+    public boolean customGuis = true;
 
-    // Animations
+    // Animations (all 18 OptiFine options)
     public boolean animWater = true;
     public boolean animLava = true;
     public boolean animFire = true;
     public boolean animPortal = true;
     public boolean animRedstone = true;
     public boolean animExplosion = true;
+    public boolean animFlame = true;
     public boolean animSmoke = true;
+    public boolean animVoidParticles = true;
     public boolean animWaterParticles = true;
+    public boolean animRainSplash = true;
+    public boolean animPortalParticles = true;
+    public boolean animPotionParticles = true;
+    public boolean animDripping = true;
+    public boolean animTerrain = true;
+    public boolean animTextures = true;
+    public boolean animFirework = true;
+    public int particlesMode = 0; // 0=Todas, 1=Reducidas, 2=Mínimas
 
-    // Performance
-    public boolean renderRegions = true;
-    public boolean fastRender = true;
-    public boolean smartAnimations = true;
+    // Performance (all 12 OptiFine + LuminaOpt options)
+    public boolean renderRegions = false;
+    public boolean fastRender = false;
+    public boolean smartAnimations = false;
     public boolean fastMath = true;
     public boolean smoothFps = false;
+    public boolean smoothWorld = true;
+    public int chunkUpdates = 1; // 1..5
+    public boolean dynamicUpdates = false;
+    public boolean lazyChunkLoading = true;
+    public boolean chunkBuilderAlways = true;
     public boolean occlusionCulling = true;
     public boolean particleCulling = true;
 
-    // Quick Info HUD
+    // Quick Info HUD (all 18 OptiFine options)
     public boolean quickInfoEnabled = false;
     public boolean qiFramerate = true;
     public boolean qiChunks = true;
     public boolean qiEntities = true;
+    public boolean qiParticles = false;
+    public boolean qiChunkUpdates = true;
+    public boolean qiGpuLoad = false;
     public boolean qiPosition = true;
+    public boolean qiBiome = false;
+    public boolean qiFacing = false;
+    public boolean qiLight = false;
     public boolean qiMemory = false;
+    public boolean qiNativeMemory = false;
+    public boolean qiTargetBlock = false;
+    public boolean qiTargetFluid = false;
+    public boolean qiTargetEntity = false;
+    public boolean qiBackground = false;
 
     // Other
     public boolean zoomEnabled = true;
@@ -130,28 +165,36 @@ public final class LuminaConfig {
     public Path getShaderPacksDir() { return shaderPacksDir; }
 
     public void setAllAnimations(boolean enabled) {
-        animWater = animLava = animFire = animPortal = animRedstone = animExplosion = animSmoke = animWaterParticles = enabled;
+        animWater = animLava = animFire = animPortal = animRedstone = animExplosion = animFlame = animSmoke =
+        animVoidParticles = animWaterParticles = animRainSplash = animPortalParticles = animPotionParticles =
+        animDripping = animTerrain = animTextures = animFirework = enabled;
+        particlesMode = enabled ? 0 : 2;
     }
 
     public void setAllQuickInfo(boolean enabled) {
-        qiFramerate = qiChunks = qiEntities = qiPosition = qiMemory = enabled;
+        qiFramerate = qiChunks = qiEntities = qiParticles = qiChunkUpdates = qiGpuLoad = qiPosition =
+        qiBiome = qiFacing = qiLight = qiMemory = qiNativeMemory = qiTargetBlock = qiTargetFluid =
+        qiTargetEntity = qiBackground = enabled;
     }
 
     public void resetDefaults() {
         preset = Preset.CUSTOM;
         smoothLightingLevel = 100;
+        brightnessPct = 100;
+        saturationPct = 0;
         lodChunkDistance = 200;
         dynamicLights = DynamicLightsMode.FANCY;
         shadersEnabled = true;
         activeShaderPack = "LuminaShader (Integrado)";
         shorelineFoam = waterWaves = waterReflections = fakeGlobalIllumination = sunBloom = true;
         treesQuality = fogQuality = QualityLevel.FANCY;
-        skyEnabled = sunMoonEnabled = starsEnabled = showCapes = vignetteEnabled = waterSplashEffects = true;
-        emissiveTextures = randomMobs = customFonts = customColors = connectedTextures = customSky = customItems = customEntityModels = true;
-        betterGrass = betterSnow = false;
+        skyEnabled = sunMoonEnabled = starsEnabled = showCapes = heldItemTooltips = swampColors = vignetteEnabled = alternateBlocks = waterSplashEffects = true;
+        emissiveTextures = randomMobs = customFonts = customColors = connectedTextures = customSky = customItems = customEntityModels = customGuis = true;
+        betterGrass = betterSnow = naturalTextures = false;
         setAllAnimations(true);
-        renderRegions = fastRender = smartAnimations = fastMath = occlusionCulling = particleCulling = true;
-        smoothFps = false;
+        fastMath = smoothWorld = lazyChunkLoading = chunkBuilderAlways = occlusionCulling = particleCulling = true;
+        renderRegions = fastRender = smartAnimations = smoothFps = dynamicUpdates = false;
+        chunkUpdates = 1;
         quickInfoEnabled = false;
         weatherEnabled = dynamicFps = zoomEnabled = true;
         save();
@@ -171,6 +214,8 @@ public final class LuminaConfig {
             try { treesQuality = QualityLevel.valueOf(p.getProperty("treesQuality", "FANCY")); } catch (Exception ignored) {}
             try { fogQuality = QualityLevel.valueOf(p.getProperty("fogQuality", "FANCY")); } catch (Exception ignored) {}
             smoothLightingLevel = Integer.parseInt(p.getProperty("smoothLightingLevel", "100"));
+            brightnessPct = Math.max(0, Math.min(150, Integer.parseInt(p.getProperty("brightnessPct", "100"))));
+            saturationPct = Math.max(-100, Math.min(200, Integer.parseInt(p.getProperty("saturationPct", "0"))));
             lodChunkDistance = Math.max(2, Math.min(200, Integer.parseInt(p.getProperty("lodChunkDistance", "200"))));
             shadersEnabled = Boolean.parseBoolean(p.getProperty("shadersEnabled", "true"));
             activeShaderPack = p.getProperty("activeShaderPack", "LuminaShader (Integrado)");
@@ -196,6 +241,8 @@ public final class LuminaConfig {
         p.setProperty("treesQuality", treesQuality.name());
         p.setProperty("fogQuality", fogQuality.name());
         p.setProperty("smoothLightingLevel", Integer.toString(smoothLightingLevel));
+        p.setProperty("brightnessPct", Integer.toString(brightnessPct));
+        p.setProperty("saturationPct", Integer.toString(saturationPct));
         p.setProperty("lodChunkDistance", Integer.toString(lodChunkDistance));
         p.setProperty("shadersEnabled", Boolean.toString(shadersEnabled));
         p.setProperty("activeShaderPack", activeShaderPack);
@@ -214,7 +261,7 @@ public final class LuminaConfig {
         try {
             Files.createDirectories(configFile.getParent());
             try (OutputStream out = Files.newOutputStream(configFile)) {
-                p.store(out, "LuminaOpt 3.0 Configuration");
+                p.store(out, "LuminaOpt 3.9 Configuration");
             }
         } catch (IOException ignored) {}
     }

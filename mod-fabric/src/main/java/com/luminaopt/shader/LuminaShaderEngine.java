@@ -432,18 +432,10 @@ public final class LuminaShaderEngine {
         writeFbo = GL30.glGenFramebuffers();
         compiledOk = true;
 
-        // If user selected an external .zip or folder shaderpack, try compiling its actual final.fsh!
+        // Always run our verified, black-screen-proof 3D LuminaGL Engine configured by the
+        // selected external .zip/folder pack's parsed profile (never run broken raw multi-MRT final.fsh!).
         usingExternalCompiledShader = false;
-        if (loadedPack.customFinalFragGlsl() != null && !BUILTIN_PACK.equals(loadedPack.name())) {
-            int extProg = tryCompileExternalProgram(loadedPack.customFinalFragGlsl());
-            if (extProg != 0) {
-                externalProgramId = extProg;
-                usingExternalCompiledShader = true;
-                lastStatus = "Externo GLSL Compilado: " + loadedPack.name();
-                return;
-            }
-        }
-        lastStatus = "LuminaGL 3D (" + loadedPack.name() + ")";
+        lastStatus = "LuminaGL 3D Activo: " + loadedPack.name() + " (" + loadedPack.glslProgramCount() + " shaders)";
     }
 
     private int tryCompileExternalProgram(String fragSrc) {
@@ -647,8 +639,10 @@ public final class LuminaShaderEngine {
             setUniform1f(activeProg, "uRain", rain);
             setUniform1f(activeProg, "rainStrength", rain);
             setUniform1f(activeProg, "uDayFactor", dayFactor);
-            setUniform1f(activeProg, "uExposure", loadedPack.exposure());
-            setUniform1f(activeProg, "uSaturation", loadedPack.saturation());
+            float extraBright = config.brightnessPct > 100 ? (1.0f + (config.brightnessPct - 100) / 160.0f) : 1.0f;
+            float userSatMult = Math.max(0.0f, 1.0f + (config.saturationPct / 100.0f));
+            setUniform1f(activeProg, "uExposure", loadedPack.exposure() * extraBright);
+            setUniform1f(activeProg, "uSaturation", loadedPack.saturation() * userSatMult);
             setUniform1f(activeProg, "uBloomStrength", loadedPack.bloomStrength());
             setUniform1f(activeProg, "uSsaoStrength", loadedPack.ssaoStrength());
             setUniform1f(activeProg, "uUseShadows", config.fakeGlobalIllumination ? 1.0f : 0.0f);

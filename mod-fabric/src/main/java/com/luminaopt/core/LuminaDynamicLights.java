@@ -11,8 +11,9 @@ import net.minecraft.world.item.Items;
 
 /**
  * LuminaDynamicLights — Real Client-Side Handheld Dynamic Lighting (Vanilla + Sodium + Iris!).
- * - FAST mode ("Rápidos"): Coarse block-stepped light updates every 10 ticks (~500ms) for max FPS.
- * - FANCY mode ("Detallados"): Smooth 1-tick real-time updates (60-144+ FPS) with continuous radial falloff.
+ * - FAST mode ("Rápidos"): Coarse block-stepped light updates every 8 ticks (~400ms) for max FPS.
+ * - FANCY mode ("Detallados"): Smooth real-time updates following walking, sprinting, sneaking,
+ *   swimming, and jumping seamlessly with minimal section rebuilds for high FPS (70-144+ FPS).
  * - Supports BOTH Main Hand and Left/Off-Hand (Torch, Soul Torch, Lantern, Glowstone, Redstone Torch, Lava, etc.).
  * - Cleans up old chunk section light cleanly so no ghost light ever remains behind!
  */
@@ -26,9 +27,13 @@ public final class LuminaDynamicLights {
 
     private static int tickCounter = 0;
     private static BlockPos lastUpdatedPos = BlockPos.ZERO;
-    private static int lastSecX = Integer.MIN_VALUE;
-    private static int lastSecY = Integer.MIN_VALUE;
-    private static int lastSecZ = Integer.MIN_VALUE;
+    private static double lastRebuiltX = Double.NaN;
+    private static double lastRebuiltY = Double.NaN;
+    private static double lastRebuiltZ = Double.NaN;
+
+    private static int lastMinSx = Integer.MIN_VALUE, lastMaxSx = Integer.MIN_VALUE;
+    private static int lastMinSy = Integer.MIN_VALUE, lastMaxSy = Integer.MIN_VALUE;
+    private static int lastMinSz = Integer.MIN_VALUE, lastMaxSz = Integer.MIN_VALUE;
 
     private LuminaDynamicLights() {}
 
@@ -36,17 +41,17 @@ public final class LuminaDynamicLights {
         if (config.dynamicLights == LuminaConfig.DynamicLightsMode.OFF) {
             if (currentLightLevel != 0) {
                 currentLightLevel = 0;
-                refreshSections(client, lastSecX, lastSecY, lastSecZ);
-                lastSecX = Integer.MIN_VALUE;
+                clearLastSections(client);
+                lastRebuiltX = Double.NaN;
             }
             return;
         }
 
         fancyMode = (config.dynamicLights == LuminaConfig.DynamicLightsMode.FANCY);
 
-        // FAST = coarse updates every 10 ticks (~500ms); FANCY = smooth every single tick!
+        // FAST = coarse updates every 8 ticks (~400ms); FANCY = smooth every tick!
         tickCounter++;
-        if (!fancyMode && (tickCounter % 10) != 0) {
+        if (!fancyMode && (tickCounter % 8) != 0) {
             return;
         }
 
@@ -76,46 +81,84 @@ public final class LuminaDynamicLights {
         }
 
         BlockPos playerPos = player.blockPosition();
-        boolean moved = fancyMode
-                ? (Math.abs(player.getX() - lightX) > 0.35 || Math.abs(player.getY() + 1.1 - lightY) > 0.35 || Math.abs(player.getZ() - lightZ) > 0.35)
-                : !playerPos.equals(lastUpdatedPos);
+        double targetX = fancyMode ? player.getX() : (playerPos.getX() + 0.5);
+        double targetY = fancyMode ? (player.getY() + 1.15) : (playerPos.getY() + 1.0);
+        double targetZ = fancyMode ? player.getZ() : (playerPos.getZ() + 0.5);
 
-        boolean changed = (newLevel != currentLightLevel) || (newLevel > 0 && moved);
-
-        // In FAST mode, snap light position to integer block center (coarse blocky look!)
+        // Always compare against the LAST REBUILT position (not last tick!) so walking & sprinting
+        // accumulate smoothly across ticks instead of resetting every tick!
+        boolean moved;
         if (fancyMode) {
-            lightX = player.getX();
-            lightY = player.getY() + 1.1;
-            lightZ = player.getZ();
+            if (Double.isNaN(lastRebuiltX)) {
+                moved = true;
+            } else {
+                double dx = targetX - lastRebuiltX;
+                double dy = targetY - lastRebuiltY;
+                double dz = targetZ - lastRebuiltZ;
+                // Refresh every ~0.35 blocks of accumulated movement (smooth at 60-144 FPS while walking!)
+                moved = (dx * dx + dy * dy + dz * dz) >= (0.35 * 0.35);
+            }
         } else {
-            lightX = playerPos.getX() + 0.5;
-            lightY = playerPos.getY() + 1.0;
-            lightZ = playerPos.getZ() + 0.5;
+            moved = !playerPos.equals(lastUpdatedPos);
         }
+
+        boolean levelChanged = (newLevel != currentLightLevel);
+        boolean shouldRebuild = levelChanged || (newLevel > 0 && moved);
+
+        lightX = targetX;
+        lightY = targetY;
+        lightZ = targetZ;
         currentLightLevel = newLevel;
 
-        if (changed) {
-            int curSecX = playerPos.getX() >> 4;
-            int curSecY = playerPos.getY() >> 4;
-            int curSecZ = playerPos.getZ() >> 4;
+        if (shouldRebuild) {
+            if (newLevel <= 0) {
+                clearLastSections(client);
+                lastRebuiltX = Double.NaN;
+            } else {
+                int radius = Math.min(15, newLevel);
+                int curSx = playerPos.getX() >> 4;
+                int curSy = playerPos.getY() >> 4;
+                int curSz = playerPos.getZ() >> 4;
 
-            // Refresh previous section if player crossed a chunk boundary or put away light
-            if (lastSecX != Integer.MIN_VALUE && (lastSecX != curSecX || lastSecY != curSecY || lastSecZ != curSecZ)) {
-                refreshSections(client, lastSecX, lastSecY, lastSecZ);
+                // Only rebuild the exact chunk sections intersecting the light sphere (far fewer rebuilds = higher FPS!)
+                int minSx = Math.max(curSx - 1, ((int) Math.floor(targetX - radius)) >> 4);
+                int maxSx = Math.min(curSx + 1, ((int) Math.floor(targetX + radius)) >> 4);
+                int minSy = Math.max(curSy - 1, ((int) Math.floor(targetY - radius)) >> 4);
+                int maxSy = Math.min(curSy + 1, ((int) Math.floor(targetY + radius)) >> 4);
+                int minSz = Math.max(curSz - 1, ((int) Math.floor(targetZ - radius)) >> 4);
+                int maxSz = Math.min(curSz + 1, ((int) Math.floor(targetZ + radius)) >> 4);
+
+                // If previous light range included sections outside the new range, clear them so no ghost light remains
+                if (lastMinSx != Integer.MIN_VALUE && (lastMinSx != minSx || lastMaxSx != maxSx
+                        || lastMinSy != minSy || lastMaxSy != maxSy
+                        || lastMinSz != minSz || lastMaxSz != maxSz)) {
+                    int uMinX = Math.min(lastMinSx, minSx);
+                    int uMaxX = Math.max(lastMaxSx, maxSx);
+                    int uMinY = Math.min(lastMinSy, minSy);
+                    int uMaxY = Math.max(lastMaxSy, maxSy);
+                    int uMinZ = Math.min(lastMinSz, minSz);
+                    int uMaxZ = Math.max(lastMaxSz, maxSz);
+                    client.level.setSectionRangeDirty(uMinX, uMinY, uMinZ, uMaxX, uMaxY, uMaxZ);
+                } else {
+                    client.level.setSectionRangeDirty(minSx, minSy, minSz, maxSx, maxSy, maxSz);
+                }
+
+                lastMinSx = minSx; lastMaxSx = maxSx;
+                lastMinSy = minSy; lastMaxSy = maxSy;
+                lastMinSz = minSz; lastMaxSz = maxSz;
+                lastRebuiltX = targetX;
+                lastRebuiltY = targetY;
+                lastRebuiltZ = targetZ;
+                lastUpdatedPos = playerPos;
             }
-            refreshSections(client, curSecX, curSecY, curSecZ);
-
-            lastUpdatedPos = playerPos;
-            lastSecX = curSecX;
-            lastSecY = curSecY;
-            lastSecZ = curSecZ;
         }
     }
 
-    private static void refreshSections(Minecraft client, int sx, int sy, int sz) {
-        if (client.level != null && sx != Integer.MIN_VALUE) {
-            client.level.setSectionDirtyWithNeighbors(sx, sy, sz);
+    private static void clearLastSections(Minecraft client) {
+        if (client.level != null && lastMinSx != Integer.MIN_VALUE) {
+            client.level.setSectionRangeDirty(lastMinSx, lastMinSy, lastMinSz, lastMaxSx, lastMaxSy, lastMaxSz);
         }
+        lastMinSx = Integer.MIN_VALUE;
     }
 
     public static int getDynamicBlockLight(BlockPos pos) {

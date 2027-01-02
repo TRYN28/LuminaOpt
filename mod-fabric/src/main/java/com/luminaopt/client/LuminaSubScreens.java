@@ -2,11 +2,15 @@ package com.luminaopt.client;
 
 import com.luminaopt.lod.LuminaLodManager;
 import net.minecraft.client.CloudStatus;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
+import net.minecraft.client.PrioritizeChunkUpdates;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ParticleStatus;
+import net.minecraft.world.entity.player.PlayerModelPart;
 
 import java.util.List;
 import java.util.function.DoubleConsumer;
@@ -15,9 +19,14 @@ import java.util.function.Supplier;
 
 /**
  * Complete OptiFine sub-screens (Detalles, Animaciones, Calidad, Rendimiento, Quick Info, Otro)
- * with ALL options from OptiFine's menus + automatic responsive layout so nothing is ever cut off!
+ * with EVERY option wired directly to real Minecraft 26.x Options, GLFW Window, and LuminaOpt Mixins!
  */
 public final class LuminaSubScreens {
+    private static final int[][] RESOLUTIONS = {
+            {0, 0}, {1280, 720}, {1366, 768}, {1600, 900}, {1920, 1080}, {2560, 1440}
+    };
+    private static int resIdx = 0;
+
     private LuminaSubScreens() {}
 
     @FunctionalInterface
@@ -92,14 +101,18 @@ public final class LuminaSubScreens {
             @Override
             public void onClose() {
                 cfg.save();
-                if (this.minecraft != null) this.minecraft.gui.setScreen(parent);
+                Minecraft mc = Minecraft.getInstance();
+                if (mc != null) {
+                    mc.options.save();
+                    mc.gui.setScreen(parent);
+                }
             }
         };
     }
 
     private static String yn(boolean v) { return v ? "SÍ" : "NO"; }
 
-    // ALL 18 options matching Screenshot 2 (Configurar detalles.)
+    // ALL 18 options in "Configurar detalles." wired to real Minecraft 26.x Options & Mixins!
     public static Screen details(Screen parent, Options options, LuminaConfig cfg) {
         return grid("Configurar detalles.", parent, cfg, List.of(
                 toggle(() -> "Nubes: " + options.getCloudStatus().name(), () -> {
@@ -109,54 +122,102 @@ public final class LuminaSubScreens {
                 slider(LuminaSlider.fromInt(cfg.cloudHeightPct, 0, 100),
                         v -> { int n = LuminaSlider.toInt(v, 0, 100); return "Altitud de nube: " + (n == 0 ? "NO" : n + "%"); },
                         v -> { cfg.cloudHeightPct = LuminaSlider.toInt(v, 0, 100); cfg.save(); }),
-                toggle(() -> "Árboles: " + cfg.treesQuality.label, () -> cfg.treesQuality = cfg.treesQuality.next()),
-                slider(LuminaSlider.fromInt(cfg.cloudDistance, 2, 128),
+                // REAL Fast (opaque black background) vs Fancy (transparent cutout) leaves!
+                toggle(() -> "Árboles: " + (Boolean.TRUE.equals(options.cutoutLeaves().get()) ? "Detallados" : "Rápidos"), () -> {
+                    boolean fancy = !Boolean.TRUE.equals(options.cutoutLeaves().get());
+                    options.cutoutLeaves().set(fancy);
+                    cfg.treesQuality = fancy ? LuminaConfig.QualityLevel.FANCY : LuminaConfig.QualityLevel.FAST;
+                    cfg.save();
+                }),
+                slider(LuminaSlider.fromInt(options.cloudRange().get(), 2, 128),
                         v -> "Distancia nubes: " + LuminaSlider.toInt(v, 2, 128) + " chunks",
-                        v -> { cfg.cloudDistance = LuminaSlider.toInt(v, 2, 128); cfg.save(); }),
+                        v -> {
+                            int c = LuminaSlider.toInt(v, 2, 128);
+                            cfg.cloudDistance = c;
+                            options.cloudRange().set(c);
+                            cfg.save();
+                        }),
                 toggle(() -> "Cielo: " + yn(cfg.skyEnabled), () -> cfg.skyEnabled = !cfg.skyEnabled),
                 toggle(() -> "Estrellas: " + yn(cfg.starsEnabled), () -> cfg.starsEnabled = !cfg.starsEnabled),
                 toggle(() -> "Sol y luna: " + yn(cfg.sunMoonEnabled), () -> cfg.sunMoonEnabled = !cfg.sunMoonEnabled),
-                slider(LuminaSlider.fromInt(cfg.weatherRadius, 3, 10),
+                slider(LuminaSlider.fromInt(options.weatherRadius().get(), 3, 10),
                         v -> "Radio del clima: " + LuminaSlider.toInt(v, 3, 10),
-                        v -> { cfg.weatherRadius = LuminaSlider.toInt(v, 3, 10); cfg.save(); }),
+                        v -> {
+                            int r = LuminaSlider.toInt(v, 3, 10);
+                            cfg.weatherRadius = r;
+                            options.weatherRadius().set(r);
+                            cfg.save();
+                        }),
                 toggle(() -> "Neblina: " + cfg.fogQuality.label, () -> cfg.fogQuality = cfg.fogQuality.next()),
                 slider(LuminaSlider.fromInt(cfg.fogStartTenths, 2, 8),
                         v -> "Distancia neblina: 0." + LuminaSlider.toInt(v, 2, 8),
                         v -> { cfg.fogStartTenths = LuminaSlider.toInt(v, 2, 8); cfg.save(); }),
-                toggle(() -> "Mostrar capas: " + yn(cfg.showCapes), () -> cfg.showCapes = !cfg.showCapes),
+                toggle(() -> "Mostrar capas: " + yn(cfg.showCapes), () -> {
+                    cfg.showCapes = !cfg.showCapes;
+                    options.setModelPart(PlayerModelPart.CAPE, cfg.showCapes);
+                }),
                 toggle(() -> "Item en mano: " + yn(cfg.heldItemTooltips), () -> cfg.heldItemTooltips = !cfg.heldItemTooltips),
-                slider(LuminaSlider.fromInt(cfg.chunkFadeMs / 250, 0, 8),
+                slider(LuminaSlider.fromInt((int) Math.round(options.chunkSectionFadeInTime().get() * 4.0), 0, 8),
                         v -> { int q = LuminaSlider.toInt(v, 0, 8); return "Difuminado chunks: " + (q == 0 ? "NO" : String.format("%.2fs", q * 0.25)); },
-                        v -> { cfg.chunkFadeMs = LuminaSlider.toInt(v, 0, 8) * 250; cfg.save(); }),
+                        v -> {
+                            int q = LuminaSlider.toInt(v, 0, 8);
+                            cfg.chunkFadeMs = q * 250;
+                            options.chunkSectionFadeInTime().set(q * 0.25);
+                            cfg.save();
+                        }),
                 toggle(() -> "Colores pantanosos: " + yn(cfg.swampColors), () -> cfg.swampColors = !cfg.swampColors),
-                toggle(() -> "Mostrar viñeta: " + yn(cfg.vignetteEnabled), () -> cfg.vignetteEnabled = !cfg.vignetteEnabled),
+                toggle(() -> "Mostrar viñeta: " + yn(Boolean.TRUE.equals(options.vignette().get())), () -> {
+                    boolean nv = !Boolean.TRUE.equals(options.vignette().get());
+                    cfg.vignetteEnabled = nv;
+                    options.vignette().set(nv);
+                }),
                 toggle(() -> "Alternate Blocks: " + yn(cfg.alternateBlocks), () -> cfg.alternateBlocks = !cfg.alternateBlocks),
-                slider(LuminaSlider.fromInt(cfg.entityDistancePct, 50, 500),
+                slider(LuminaSlider.fromInt((int) Math.round(options.entityDistanceScaling().get() * 100.0), 50, 500),
                         v -> "Distancia entidades: " + LuminaSlider.toInt(v, 50, 500) + " %",
-                        v -> { cfg.entityDistancePct = LuminaSlider.toInt(v, 50, 500); cfg.save(); }),
-                slider(LuminaSlider.fromInt(cfg.biomeBlend, 0, 7),
+                        v -> {
+                            int pct = LuminaSlider.toInt(v, 50, 500);
+                            cfg.entityDistancePct = pct;
+                            options.entityDistanceScaling().set(pct / 100.0);
+                            cfg.save();
+                        }),
+                slider(LuminaSlider.fromInt(options.biomeBlendRadius().get(), 0, 7),
                         v -> { int b = LuminaSlider.toInt(v, 0, 7); int sz = b * 2 + 1; return "Transición biomas: " + (b == 0 ? "NO" : sz + "x" + sz); },
-                        v -> { cfg.biomeBlend = LuminaSlider.toInt(v, 0, 7); cfg.save(); })
+                        v -> {
+                            int b = LuminaSlider.toInt(v, 0, 7);
+                            cfg.biomeBlend = b;
+                            options.biomeBlendRadius().set(b);
+                            cfg.save();
+                        })
         ), null, null);
     }
 
-    // ALL 18 options matching Screenshot 6 (Configurar calidad.)
-    public static Screen quality(Screen parent, LuminaConfig cfg) {
+    // ALL options in "Configurar calidad." wired to real Minecraft 26.x Options!
+    public static Screen quality(Screen parent, Options options, LuminaConfig cfg) {
         int[] afSteps = {0, 2, 4, 8, 16};
         int[] aaSteps = {0, 2, 4, 6, 8, 12, 16};
         String[] mipTypes = {"Más cercano", "Lineal", "Bilineal", "Trilineal"};
-        int afIdx = 0; for (int i = 0; i < afSteps.length; i++) if (afSteps[i] == cfg.anisotropicFilter) afIdx = i;
+        int curAfBit = Math.max(0, Math.min(4, options.maxAnisotropyBit().get()));
         int aaIdx = 0; for (int i = 0; i < aaSteps.length; i++) if (aaSteps[i] == cfg.antiAliasing) aaIdx = i;
 
         return grid("Configurar calidad.", parent, cfg, List.of(
-                slider(LuminaSlider.fromInt(cfg.mipmapLevel, 0, 4),
+                slider(LuminaSlider.fromInt(options.mipmapLevels().get(), 0, 4),
                         v -> { int m = LuminaSlider.toInt(v, 0, 4); return "Suavizado mipmap: " + (m == 0 ? "NO" : (m == 4 ? "Maximum" : m)); },
-                        v -> { cfg.mipmapLevel = LuminaSlider.toInt(v, 0, 4); cfg.save(); }),
+                        v -> {
+                            int m = LuminaSlider.toInt(v, 0, 4);
+                            cfg.mipmapLevel = m;
+                            options.mipmapLevels().set(m);
+                            cfg.save();
+                        }),
                 toggle(() -> "Tipo mipmap: " + mipTypes[cfg.mipmapType % mipTypes.length],
                         () -> cfg.mipmapType = (cfg.mipmapType + 1) % mipTypes.length),
-                slider(LuminaSlider.fromInt(afIdx, 0, afSteps.length - 1),
-                        v -> { int a = afSteps[LuminaSlider.toInt(v, 0, afSteps.length - 1)]; return "Filtro anisotrópico: " + (a == 0 ? "NO" : "x" + a); },
-                        v -> { cfg.anisotropicFilter = afSteps[LuminaSlider.toInt(v, 0, afSteps.length - 1)]; cfg.save(); }),
+                slider(LuminaSlider.fromInt(curAfBit, 0, 4),
+                        v -> { int bit = LuminaSlider.toInt(v, 0, 4); int a = afSteps[bit]; return "Filtro anisotrópico: " + (a == 0 ? "NO" : "x" + a); },
+                        v -> {
+                            int bit = LuminaSlider.toInt(v, 0, 4);
+                            cfg.anisotropicFilter = afSteps[bit];
+                            options.maxAnisotropyBit().set(bit);
+                            cfg.save();
+                        }),
                 slider(LuminaSlider.fromInt(aaIdx, 0, aaSteps.length - 1),
                         v -> { int a = aaSteps[LuminaSlider.toInt(v, 0, aaSteps.length - 1)]; return "Anti-aliasing: " + (a == 0 ? "NO" : a); },
                         v -> { cfg.antiAliasing = aaSteps[LuminaSlider.toInt(v, 0, aaSteps.length - 1)]; cfg.save(); }),
@@ -174,17 +235,27 @@ public final class LuminaSubScreens {
                 toggle(() -> "Custom GUIs: " + yn(cfg.customGuis), () -> cfg.customGuis = !cfg.customGuis),
                 toggle(() -> "Iluminación por color: " + yn(cfg.coloredLights), () -> cfg.coloredLights = !cfg.coloredLights),
                 toggle(() -> "Chapuzón agua: " + yn(cfg.waterSplashEffects), () -> cfg.waterSplashEffects = !cfg.waterSplashEffects),
-                slider(LuminaSlider.fromInt(cfg.distortionPct, 0, 100),
+                slider(LuminaSlider.fromInt((int) Math.round(options.screenEffectScale().get() * 100.0), 0, 100),
                         v -> "Efectos distorsión: " + LuminaSlider.toInt(v, 0, 100) + " %",
-                        v -> { cfg.distortionPct = LuminaSlider.toInt(v, 0, 100); cfg.save(); }),
-                slider(LuminaSlider.fromInt(cfg.fovEffectPct, 0, 100),
+                        v -> {
+                            int pct = LuminaSlider.toInt(v, 0, 100);
+                            cfg.distortionPct = pct;
+                            options.screenEffectScale().set(pct / 100.0);
+                            cfg.save();
+                        }),
+                slider(LuminaSlider.fromInt((int) Math.round(options.fovEffectScale().get() * 100.0), 0, 100),
                         v -> "Efectos de FOV: " + LuminaSlider.toInt(v, 0, 100) + " %",
-                        v -> { cfg.fovEffectPct = LuminaSlider.toInt(v, 0, 100); cfg.save(); })
+                        v -> {
+                            int pct = LuminaSlider.toInt(v, 0, 100);
+                            cfg.fovEffectPct = pct;
+                            options.fovEffectScale().set(pct / 100.0);
+                            cfg.save();
+                        })
         ), null, null);
     }
 
-    // ALL 18 options matching Screenshot 3 (Configuraciones de animaciones.)
-    public static Screen animations(Screen parent, LuminaConfig cfg) {
+    // ALL 18 options in "Configuraciones de animaciones." wired to AnimationsParticleMixin + TextureAnimMixin + options.particles()!
+    public static Screen animations(Screen parent, Options options, LuminaConfig cfg) {
         String[] pModes = {"Todas", "Reducidas", "Mínimas"};
         return grid("Configuraciones de animaciones.", parent, cfg, List.of(
                 toggle(() -> "Animación de agua: " + yn(cfg.animWater), () -> cfg.animWater = !cfg.animWater),
@@ -204,13 +275,23 @@ public final class LuminaSubScreens {
                 toggle(() -> "Anim. del terreno: " + yn(cfg.animTerrain), () -> cfg.animTerrain = !cfg.animTerrain),
                 toggle(() -> "Anim. de texturas: " + yn(cfg.animTextures), () -> cfg.animTextures = !cfg.animTextures),
                 toggle(() -> "Partículas cohetes: " + yn(cfg.animFirework), () -> cfg.animFirework = !cfg.animFirework),
-                toggle(() -> "Partículas: " + pModes[cfg.particlesMode % pModes.length],
-                        () -> cfg.particlesMode = (cfg.particlesMode + 1) % pModes.length)
-        ), () -> cfg.setAllAnimations(true), () -> cfg.setAllAnimations(false));
+                toggle(() -> "Partículas: " + pModes[options.particles().get().ordinal() % pModes.length], () -> {
+                    ParticleStatus[] ps = ParticleStatus.values();
+                    ParticleStatus next = ps[(options.particles().get().ordinal() + 1) % ps.length];
+                    options.particles().set(next);
+                    cfg.particlesMode = next.ordinal();
+                })
+        ), () -> {
+            cfg.setAllAnimations(true);
+            options.particles().set(ParticleStatus.ALL);
+        }, () -> {
+            cfg.setAllAnimations(false);
+            options.particles().set(ParticleStatus.MINIMAL);
+        });
     }
 
-    // ALL 12 options matching Screenshot 7 (Configuración del rendimiento.)
-    public static Screen performance(Screen parent, LuminaConfig cfg) {
+    // ALL 12 options in "Configuración del rendimiento." wired to real engines + PrioritizeChunkUpdates!
+    public static Screen performance(Screen parent, Options options, LuminaConfig cfg) {
         return grid("Configuración del rendimiento.", parent, cfg, List.of(
                 toggle(() -> "Render Regions: " + yn(cfg.renderRegions), () -> cfg.renderRegions = !cfg.renderRegions),
                 toggle(() -> "Renderizado rápido: " + yn(cfg.fastRender), () -> cfg.fastRender = !cfg.fastRender),
@@ -223,8 +304,12 @@ public final class LuminaSubScreens {
                         v -> { cfg.chunkUpdates = LuminaSlider.toInt(v, 1, 5); cfg.save(); }),
                 toggle(() -> "Actualiz. dinámicas: " + yn(cfg.dynamicUpdates), () -> cfg.dynamicUpdates = !cfg.dynamicUpdates),
                 toggle(() -> "Carga retardada: " + yn(cfg.lazyChunkLoading), () -> cfg.lazyChunkLoading = !cfg.lazyChunkLoading),
-                toggle(() -> "Generar chunks: " + (cfg.chunkBuilderAlways ? "Siempre" : "Por defecto"),
-                        () -> cfg.chunkBuilderAlways = !cfg.chunkBuilderAlways),
+                toggle(() -> "Generar chunks: " + options.prioritizeChunkUpdates().get().name(), () -> {
+                    PrioritizeChunkUpdates[] vals = PrioritizeChunkUpdates.values();
+                    PrioritizeChunkUpdates next = vals[(options.prioritizeChunkUpdates().get().ordinal() + 1) % vals.length];
+                    options.prioritizeChunkUpdates().set(next);
+                    cfg.chunkBuilderAlways = (next == PrioritizeChunkUpdates.NEARBY);
+                }),
                 toggle(() -> "Occlusion Cull 3D: " + yn(cfg.occlusionCulling), () -> cfg.occlusionCulling = !cfg.occlusionCulling),
                 slider(LuminaSlider.fromInt(cfg.lodChunkDistance, 16, 200),
                         v -> "LOD Cache: " + LuminaSlider.toInt(v, 16, 200) + " (" + LuminaLodManager.getCachedCount() + ")",
@@ -232,7 +317,7 @@ public final class LuminaSubScreens {
         ), null, null);
     }
 
-    // ALL 18 options matching Screenshot 5 (Quick Info Settings)
+    // ALL 18 options in "Quick Info Settings" wired to real QuickInfoHudMixin HUD!
     public static Screen quickInfo(Screen parent, LuminaConfig cfg) {
         return grid("Quick Info Settings", parent, cfg, List.of(
                 toggle(() -> "Quick Info: " + yn(cfg.quickInfoEnabled), () -> cfg.quickInfoEnabled = !cfg.quickInfoEnabled),
@@ -256,13 +341,48 @@ public final class LuminaSubScreens {
         ), () -> cfg.setAllQuickInfo(true), () -> cfg.setAllQuickInfo(false));
     }
 
-    public static Screen other(Screen parent, LuminaConfig cfg) {
+    // "Otras configuraciones" with real Fullscreen, VSync, Window Resolution, Zoom, Weather, Lagometer!
+    public static Screen other(Screen parent, Options options, LuminaConfig cfg) {
         return grid("Otras configuraciones", parent, cfg, List.of(
                 toggle(() -> "Zoom (Tecla C): " + yn(cfg.zoomEnabled), () -> cfg.zoomEnabled = !cfg.zoomEnabled),
-                toggle(() -> "Medidor de lag: " + yn(cfg.lagometer), () -> cfg.lagometer = !cfg.lagometer),
+                toggle(() -> "Pantalla comp.: " + yn(Boolean.TRUE.equals(options.fullscreen().get())), () -> {
+                    boolean nv = !Boolean.TRUE.equals(options.fullscreen().get());
+                    options.fullscreen().set(nv);
+                    Minecraft mc = Minecraft.getInstance();
+                    if (mc != null && mc.getWindow() != null) {
+                        mc.getWindow().setFullscreen(nv);
+                        mc.getWindow().updateFullscreenIfChanged();
+                    }
+                }),
+                toggle(() -> "VSync: " + yn(Boolean.TRUE.equals(options.enableVsync().get())), () -> {
+                    boolean nv = !Boolean.TRUE.equals(options.enableVsync().get());
+                    options.enableVsync().set(nv);
+                }),
+                toggle(() -> {
+                    int[] r = RESOLUTIONS[resIdx % RESOLUTIONS.length];
+                    return "Resolución: " + (r[0] == 0 ? "Actual" : (r[0] + "x" + r[1]));
+                }, () -> {
+                    resIdx = (resIdx + 1) % RESOLUTIONS.length;
+                    int[] r = RESOLUTIONS[resIdx];
+                    Minecraft mc = Minecraft.getInstance();
+                    if (r[0] > 0 && mc != null && mc.getWindow() != null) {
+                        mc.getWindow().setWidth(r[0]);
+                        mc.getWindow().setHeight(r[1]);
+                        mc.resizeGui();
+                    }
+                }),
                 toggle(() -> "Clima: " + yn(cfg.weatherEnabled), () -> cfg.weatherEnabled = !cfg.weatherEnabled),
+                toggle(() -> "Medidor de lag: " + yn(cfg.lagometer), () -> cfg.lagometer = !cfg.lagometer),
                 toggle(() -> "Reducir FPS ausente: " + yn(cfg.dynamicFps), () -> cfg.dynamicFps = !cfg.dynamicFps),
-                toggle(() -> "Reiniciar config.", cfg::resetDefaults)
+                toggle(() -> "Reiniciar config.", () -> {
+                    cfg.resetDefaults();
+                    options.cutoutLeaves().set(true);
+                    options.ambientOcclusion().set(true);
+                    options.vignette().set(true);
+                    options.particles().set(ParticleStatus.ALL);
+                    options.mipmapLevels().set(4);
+                    options.save();
+                })
         ), null, null);
     }
 }

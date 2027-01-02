@@ -45,14 +45,23 @@ public final class LuminaVideoSettingsScreen extends Screen {
                         cfg.fogQuality = LuminaConfig.QualityLevel.FAST;
                         cfg.dynamicLights = LuminaConfig.DynamicLightsMode.FAST;
                         cfg.particleCulling = true;
+                        cfg.vignetteEnabled = false;
+                        options.cutoutLeaves().set(false);
                         options.ambientOcclusion().set(false);
+                        options.vignette().set(false);
+                        options.cloudStatus().set(net.minecraft.client.CloudStatus.FAST);
                     } else if (cfg.preset == LuminaConfig.Preset.FANCY) {
                         cfg.treesQuality = LuminaConfig.QualityLevel.FANCY;
                         cfg.fogQuality = LuminaConfig.QualityLevel.FANCY;
                         cfg.dynamicLights = LuminaConfig.DynamicLightsMode.FANCY;
                         cfg.particleCulling = false;
+                        cfg.vignetteEnabled = true;
+                        options.cutoutLeaves().set(true);
                         options.ambientOcclusion().set(true);
+                        options.vignette().set(true);
+                        options.cloudStatus().set(net.minecraft.client.CloudStatus.FANCY);
                     }
+                    options.save();
                     cfg.save();
                 }
         ));
@@ -92,7 +101,12 @@ public final class LuminaVideoSettingsScreen extends Screen {
                 colL, y + step * 2, 150, 20,
                 LuminaSlider.fromInt(cfg.smoothLightingLevel, 0, 100),
                 v -> "Suavizado de iluminación: " + LuminaSlider.toInt(v, 0, 100) + "%",
-                v -> { cfg.smoothLightingLevel = LuminaSlider.toInt(v, 0, 100); cfg.save(); }
+                v -> {
+                    int lvl = LuminaSlider.toInt(v, 0, 100);
+                    cfg.smoothLightingLevel = lvl;
+                    options.ambientOcclusion().set(lvl > 0);
+                    cfg.save();
+                }
         ));
 
         int curFps = options.framerateLimit().get();
@@ -185,7 +199,7 @@ public final class LuminaVideoSettingsScreen extends Screen {
 
         this.addRenderableWidget(Button.builder(
                 Component.literal("Calidad..."),
-                b -> open(LuminaSubScreens.quality(this, cfg))
+                b -> open(LuminaSubScreens.quality(this, options, cfg))
         ).bounds(colR, y + step * 6, 150, 20).build());
 
         // Row 8: Detalles... | Rendimiento...
@@ -196,18 +210,18 @@ public final class LuminaVideoSettingsScreen extends Screen {
 
         this.addRenderableWidget(Button.builder(
                 Component.literal("Rendimiento..."),
-                b -> open(LuminaSubScreens.performance(this, cfg))
+                b -> open(LuminaSubScreens.performance(this, options, cfg))
         ).bounds(colR, y + step * 7, 150, 20).build());
 
         // Row 9: Animaciones... | Otro...
         this.addRenderableWidget(Button.builder(
                 Component.literal("Animaciones..."),
-                b -> open(LuminaSubScreens.animations(this, cfg))
+                b -> open(LuminaSubScreens.animations(this, options, cfg))
         ).bounds(colL, y + step * 8, 150, 20).build());
 
         this.addRenderableWidget(Button.builder(
                 Component.literal("Otro..."),
-                b -> open(LuminaSubScreens.other(this, cfg))
+                b -> open(LuminaSubScreens.other(this, options, cfg))
         ).bounds(colR, y + step * 8, 150, 20).build());
 
         // Bottom: Vanilla... (left) | Aceptar (right)

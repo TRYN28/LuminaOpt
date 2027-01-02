@@ -18,7 +18,12 @@
     "OptionsRenderDistanceMixin",
     "SodiumLightDynamicMixin",
     "LightmapColoredMixin",
-    "SkinCustomizationScreenMixin"
+    "SkinCustomizationScreenMixin",
+    "AnimationsParticleMixin",
+    "TextureAnimMixin",
+    "SkyDetailsMixin",
+    "WeatherDetailsMixin",
+    "QuickInfoHudMixin"
   ],
   "injectors": {
     "defaultRequire": 1

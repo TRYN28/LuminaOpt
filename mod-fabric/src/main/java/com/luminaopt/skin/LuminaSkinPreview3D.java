@@ -25,6 +25,7 @@ public final class LuminaSkinPreview3D {
     private float yawDeg = 22.0f;
     private float pitchDeg = 8.0f;
     private boolean walking = true;
+    private boolean showBase = true;
     private boolean showOverlay = true;
     private boolean dragging = false;
     private final long startTimeMs = System.currentTimeMillis();
@@ -33,6 +34,8 @@ public final class LuminaSkinPreview3D {
 
     public boolean isWalking() { return walking; }
     public void toggleWalking() { walking = !walking; }
+    public boolean isShowBase() { return showBase; }
+    public void toggleShowBase() { showBase = !showBase; }
     public boolean isShowOverlay() { return showOverlay; }
     public void toggleShowOverlay() { showOverlay = !showOverlay; }
     public void rotateYaw(float deltaDeg) { yawDeg = (yawDeg + deltaDeg) % 360.0f; }
@@ -115,40 +118,28 @@ public final class LuminaSkinPreview3D {
         float armOffX = slim ? 5.5f : 6.0f;
 
         // 1) Head (8x8x8, pivot at neck y=+8)
-        drawBox(skin, 8, 8, 8, 0, 12 + bob, 0, 0, 8 + bob, 0, 0, headYaw, 0, 0, 0, false);
-        if (showOverlay) {
-            drawBox(skin, 8, 8, 8, 0, 12 + bob, 0, 0, 8 + bob, 0, 0, headYaw, 32, 0, 0.50f, true);
-        }
+        if (showBase) drawBox(skin, 8, 8, 8, 0, 12 + bob, 0, 0, 8 + bob, 0, 0, headYaw, 0, 0, 0, false);
+        if (showOverlay) drawBox(skin, 8, 8, 8, 0, 12 + bob, 0, 0, 8 + bob, 0, 0, headYaw, 32, 0, 0.55f, true);
 
         // 2) Torso (8x12x4, center y=+2)
-        drawBox(skin, 8, 12, 4, 0, 2 + bob, 0, 0, 2 + bob, 0, 0, 0, 16, 16, 0, false);
-        if (showOverlay) {
-            drawBox(skin, 8, 12, 4, 0, 2 + bob, 0, 0, 2 + bob, 0, 0, 0, 16, 32, 0.30f, true);
-        }
+        if (showBase) drawBox(skin, 8, 12, 4, 0, 2 + bob, 0, 0, 2 + bob, 0, 0, 0, 16, 16, 0, false);
+        if (showOverlay) drawBox(skin, 8, 12, 4, 0, 2 + bob, 0, 0, 2 + bob, 0, 0, 0, 16, 32, 0.35f, true);
 
         // 3) Right Arm (viewer's left, x = -armOffX, pivot at shoulder y=+6)
-        drawBox(skin, armW, 12, 4, -armOffX, 2 + bob, 0, -armOffX, 6 + bob, 0, armAngle, 0, 40, 16, 0, false);
-        if (showOverlay) {
-            drawBox(skin, armW, 12, 4, -armOffX, 2 + bob, 0, -armOffX, 6 + bob, 0, armAngle, 0, 40, 32, 0.30f, true);
-        }
+        if (showBase) drawBox(skin, armW, 12, 4, -armOffX, 2 + bob, 0, -armOffX, 6 + bob, 0, armAngle, 0, 40, 16, 0, false);
+        if (showOverlay) drawBox(skin, armW, 12, 4, -armOffX, 2 + bob, 0, -armOffX, 6 + bob, 0, armAngle, 0, 40, 32, 0.35f, true);
 
         // 4) Left Arm (viewer's right, x = +armOffX, pivot at shoulder y=+6)
-        drawBox(skin, armW, 12, 4, armOffX, 2 + bob, 0, armOffX, 6 + bob, 0, -armAngle, 0, 32, 48, 0, false);
-        if (showOverlay) {
-            drawBox(skin, armW, 12, 4, armOffX, 2 + bob, 0, armOffX, 6 + bob, 0, -armAngle, 0, 48, 48, 0.30f, true);
-        }
+        if (showBase) drawBox(skin, armW, 12, 4, armOffX, 2 + bob, 0, armOffX, 6 + bob, 0, -armAngle, 0, 32, 48, 0, false);
+        if (showOverlay) drawBox(skin, armW, 12, 4, armOffX, 2 + bob, 0, armOffX, 6 + bob, 0, -armAngle, 0, 48, 48, 0.35f, true);
 
         // 5) Right Leg (viewer's left, x = -2, pivot at hip y=-4)
-        drawBox(skin, 4, 12, 4, -2, -10 + bob, 0, -2, -4 + bob, 0, -legAngle, 0, 0, 16, 0, false);
-        if (showOverlay) {
-            drawBox(skin, 4, 12, 4, -2, -10 + bob, 0, -2, -4 + bob, 0, -legAngle, 0, 0, 32, 0.30f, true);
-        }
+        if (showBase) drawBox(skin, 4, 12, 4, -2, -10 + bob, 0, -2, -4 + bob, 0, -legAngle, 0, 0, 16, 0, false);
+        if (showOverlay) drawBox(skin, 4, 12, 4, -2, -10 + bob, 0, -2, -4 + bob, 0, -legAngle, 0, 0, 32, 0.35f, true);
 
         // 6) Left Leg (viewer's right, x = +2, pivot at hip y=-4)
-        drawBox(skin, 4, 12, 4, 2, -10 + bob, 0, 2, -4 + bob, 0, legAngle, 0, 16, 48, 0, false);
-        if (showOverlay) {
-            drawBox(skin, 4, 12, 4, 2, -10 + bob, 0, 2, -4 + bob, 0, legAngle, 0, 0, 48, 0.30f, true);
-        }
+        if (showBase) drawBox(skin, 4, 12, 4, 2, -10 + bob, 0, 2, -4 + bob, 0, legAngle, 0, 16, 48, 0, false);
+        if (showOverlay) drawBox(skin, 4, 12, 4, 2, -10 + bob, 0, 2, -4 + bob, 0, legAngle, 0, 0, 48, 0.35f, true);
 
         // Draw at true 1:1 sub-pixel monitor resolution using GuiGraphicsExtractor.pose()!
         Matrix3x2fStack pose = g.pose();

@@ -262,12 +262,15 @@ public final class LuminaSkinManagerScreen extends Screen {
             return;
         }
         statusMsg = "Cargando vista previa de '" + entry.name() + "'...";
+        if (entry.slimHint()) {
+            this.slimModel = true;
+        }
         CompletableFuture.runAsync(() -> {
             try {
                 BufferedImage img = LuminaSkinService.loadSkinImage(entry);
                 this.previewImage = img;
                 if (this.minecraft != null) {
-                    this.minecraft.execute(() -> statusMsg = "Vista previa lista: " + entry.name());
+                    this.minecraft.execute(() -> statusMsg = "Vista previa 3D lista: " + entry.name() + " (" + entry.provider() + ")");
                 }
             } catch (Exception e) {
                 if (this.minecraft != null) {

@@ -125,16 +125,26 @@ public final class LuminaSkinEditorScreen extends Screen {
                 b -> applyComposedAsync()
         ).bounds(leftX + 324, 14, 80, 18).build());
 
-        // Left Column (under 3D Preview): Walk/Still + Rotate 90
+        // Left Column (under 3D Preview): Walk/Still + Rotate 90 + Base/Layout visibility toggles
         this.addRenderableWidget(Button.builder(
                 Component.literal(preview.isWalking() ? "Caminar" : "Quieto"),
                 b -> { preview.toggleWalking(); this.rebuildWidgets(); }
-        ).bounds(leftX, 167, 55, 16).build());
+        ).bounds(leftX, 165, 55, 15).build());
 
         this.addRenderableWidget(Button.builder(
                 Component.literal("⟳ 90°"),
                 b -> preview.rotateYaw(90.0f)
-        ).bounds(leftX + 57, 167, 55, 16).build());
+        ).bounds(leftX + 57, 165, 55, 15).build());
+
+        this.addRenderableWidget(Button.builder(
+                Component.literal("Base:" + (preview.isShowBase() ? "SÍ" : "NO")),
+                b -> { preview.toggleShowBase(); this.rebuildWidgets(); }
+        ).bounds(leftX, 182, 55, 15).build());
+
+        this.addRenderableWidget(Button.builder(
+                Component.literal("Lay:" + (preview.isShowOverlay() ? "SÍ" : "NO")),
+                b -> { preview.toggleShowOverlay(); this.rebuildWidgets(); }
+        ).bounds(leftX + 57, 182, 55, 15).build());
 
         // Center Column: Priority Layer Stack (Top = Highest Priority!)
         int maxScroll = Math.max(0, layers.size() - VISIBLE_LAYERS);

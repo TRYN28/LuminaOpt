@@ -21,34 +21,40 @@ import java.util.Map;
 import java.util.function.BiConsumer;
 
 /**
- * LuminaOpt 2.1 Standalone Installation Engine (ZERO third-party optimization mods!):
+ * LuminaOpt 2.1 Standalone Installation Engine (ZERO third-party optimization
+ * mods!):
  * - Auto-detects .minecraft across Windows/macOS/Linux
- * - Detects if Official Minecraft Launcher is currently running (prevents launcher_profiles.json overwrite!)
+ * - Detects if Official Minecraft Launcher is currently running (prevents
+ * launcher_profiles.json overwrite!)
  * - Validates vanilla version installation (OptiFine-style requirement)
  * - Installs the chosen Mod Loader automatically:
- *     * Fabric   -> Official Fabric Meta profile JSON (LuminaOpt-<mc>-fabric)
- *     * NeoForge -> Downloads & runs official NeoForge installer silently, registers LuminaOpt profile
- *     * Forge    -> Downloads & runs official Forge installer silently, registers LuminaOpt profile
+ * * Fabric -> Official Fabric Meta profile JSON (LuminaOpt-<mc>-fabric)
+ * * NeoForge -> Downloads & runs official NeoForge installer silently,
+ * registers LuminaOpt profile
+ * * Forge -> Downloads & runs official Forge installer silently, registers
+ * LuminaOpt profile
  * - Preserves Minecraft Realms & official launcher profile format (version 6)
- * - Installs ONLY LuminaOpt's 100% custom standalone engine (.jar) & built-in LuminaShader.zip!
+ * - Installs ONLY LuminaOpt's 100% custom standalone engine (.jar) & built-in
+ * LuminaShader.zip!
  */
 public final class InstallEngine {
-    public static final String APP_VERSION = "4.2.0";
+    public static final String APP_VERSION = "4.3.0";
     public static final String[] SUPPORTED_VERSIONS = {
             "26.4.1", "26.4", "26.3", "26.2", "26.1.2", "26.1.1", "26.1"
     };
-    public static final String USER_AGENT = "LuminaOpt-Installer/" + APP_VERSION + " (https://github.com/TRYN28/LuminaOpt)";
+    public static final String USER_AGENT = "LuminaOpt-Installer/" + APP_VERSION
+            + " (https://github.com/TRYN28/LuminaOpt)";
     public static final String FABRIC_LOADER_VERSION = "0.20.1";
 
     public record InstallOptions(
             Path minecraftDir,
             String mcVersion,
-            String loader,          // "fabric", "neoforge", "forge"
-            String backend,         // "OPENGL" or "VULKAN"
-            String hardwarePreset,  // "IGPU_TURBO", "BALANCED", "ULTRA_RT"
-            int lodChunkDistance,   // up to 200 chunks
-            boolean requireVanillaInstalled
-    ) {}
+            String loader, // "fabric", "neoforge", "forge"
+            String backend, // "OPENGL" or "VULKAN"
+            String hardwarePreset, // "IGPU_TURBO", "BALANCED", "ULTRA_RT"
+            int lodChunkDistance, // up to 200 chunks
+            boolean requireVanillaInstalled) {
+    }
 
     private final HttpClient http = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(20))
@@ -91,7 +97,8 @@ public final class InstallEngine {
     public static List<String> detectInstalledVanillaVersions(Path mcDir) {
         List<String> found = new ArrayList<>();
         Path versionsDir = mcDir.resolve("versions");
-        if (!Files.isDirectory(versionsDir)) return found;
+        if (!Files.isDirectory(versionsDir))
+            return found;
         try (var stream = Files.list(versionsDir)) {
             stream.filter(Files::isDirectory).forEach(p -> {
                 String name = p.getFileName().toString();
@@ -115,9 +122,8 @@ public final class InstallEngine {
         if (opts.requireVanillaInstalled() && !isVanillaInstalled(opts.minecraftDir(), opts.mcVersion())) {
             throw new IllegalStateException(
                     "Minecraft " + opts.mcVersion() + " original no esta instalado.\n" +
-                    "Abre el Minecraft Launcher oficial, inicia la version " + opts.mcVersion() +
-                    " una vez para descargar los archivos base, y vuelve a ejecutar LuminaOpt."
-            );
+                            "Abre el Minecraft Launcher oficial, inicia la version " + opts.mcVersion() +
+                            " una vez para descargar los archivos base, y vuelve a ejecutar LuminaOpt.");
         }
 
         String loaderLower = opts.loader().toLowerCase();
@@ -142,7 +148,8 @@ public final class InstallEngine {
                 targetVersionId = installForgeLoader(opts.minecraftDir(), opts.mcVersion(), progress);
             }
             default -> {
-                progress.accept(20, "Creando version directa LuminaOpt-" + opts.mcVersion() + "-fabric (Realms compatible)...");
+                progress.accept(20,
+                        "Creando version directa LuminaOpt-" + opts.mcVersion() + "-fabric (Realms compatible)...");
                 targetVersionId = installFabricVersionJson(opts.minecraftDir(), profileKey, opts.mcVersion());
             }
         }
@@ -150,15 +157,23 @@ public final class InstallEngine {
         progress.accept(55, "Registrando perfil '" + profileDisplayName + "' en launcher_profiles.json...");
         registerLauncherProfile(opts.minecraftDir(), profileKey, profileDisplayName, targetVersionId, profileGameDir);
 
-        // Clean any older LuminaOpt / Sodium / Iris jars in this profile's mods/ folder so upgrades never conflict
+        // Clean any older LuminaOpt / Sodium / Iris jars in this profile's mods/ folder
+        // so upgrades never conflict
         try (var stream = Files.list(modsDir)) {
             stream.filter(p -> {
                 String n = p.getFileName().toString().toLowerCase();
-                return n.endsWith(".jar") && (n.startsWith("luminaopt-") || n.startsWith("sodium-") || n.startsWith("iris-") || n.startsWith("fabric-api-"));
-            }).forEach(p -> { try { Files.deleteIfExists(p); } catch (IOException ignored) {} });
+                return n.endsWith(".jar") && (n.startsWith("luminaopt-") || n.startsWith("sodium-")
+                        || n.startsWith("iris-") || n.startsWith("fabric-api-"));
+            }).forEach(p -> {
+                try {
+                    Files.deleteIfExists(p);
+                } catch (IOException ignored) {
+                }
+            });
         }
 
-        // Extract the EXACT native mod jar for the chosen loader (Fabric / NeoForge / Forge)!
+        // Extract the EXACT native mod jar for the chosen loader (Fabric / NeoForge /
+        // Forge)!
         String assetJar = switch (loaderLower) {
             case "neoforge" -> "/assets/luminaopt-neoforge.jar";
             case "forge" -> "/assets/luminaopt-forge.jar";
@@ -168,21 +183,25 @@ public final class InstallEngine {
         progress.accept(62, "Instalando LuminaOpt " + APP_VERSION + " (" + loaderLower.toUpperCase() + ")...");
         extractResource(assetJar, modsDir.resolve(modFileName));
 
-        // Automatically install native Sodium + Iris (+ Fabric API on Fabric) so external shaders (BSL, Sildur's, LuminaShader) render 100% natively!
+        // Automatically install native Sodium + Iris (+ Fabric API on Fabric) so
+        // external shaders (BSL, Sildur's, LuminaShader) render 100% natively!
         if ("fabric".equals(loaderLower) || "neoforge".equals(loaderLower)) {
             List<String> coreEngines = new ArrayList<>();
-            if ("fabric".equals(loaderLower)) coreEngines.add("fabric-api");
+            if ("fabric".equals(loaderLower))
+                coreEngines.add("fabric-api");
             coreEngines.add("sodium");
             coreEngines.add("iris");
             int pct = 68;
             for (String slug : coreEngines) {
-                progress.accept(pct, "Instalando motor de render/shaders (" + slug + " para " + opts.mcVersion() + ")...");
+                progress.accept(pct,
+                        "Instalando motor de render/shaders (" + slug + " para " + opts.mcVersion() + ")...");
                 downloadFromModrinth(slug, opts.mcVersion(), loaderLower, modsDir);
                 pct += 6;
             }
         }
 
-        // Link profile shaderpacks/ directly to global .minecraft/shaderpacks (so BSL, Sildur's & all user packs appear automatically!)
+        // Link profile shaderpacks/ directly to global .minecraft/shaderpacks (so BSL,
+        // Sildur's & all user packs appear automatically!)
         progress.accept(86, "Vinculando .minecraft/shaderpacks e instalando LuminaShader.zip...");
         Path rootShaderDir = opts.minecraftDir().resolve("shaderpacks");
         Files.createDirectories(rootShaderDir);
@@ -198,7 +217,8 @@ public final class InstallEngine {
                     StandardCharsets.UTF_8);
         }
 
-        progress.accept(100, "Instalacion completada! Abre tu Minecraft Launcher y elige '" + profileDisplayName + "' (version: " + targetVersionId + ").");
+        progress.accept(100, "Instalacion completada! Abre tu Minecraft Launcher y elige '" + profileDisplayName
+                + "' (version: " + targetVersionId + ").");
     }
 
     public void extractOnly(Path targetDir, BiConsumer<Integer, String> progress) throws IOException {
@@ -206,7 +226,8 @@ public final class InstallEngine {
         progress.accept(25, "Extrayendo luminaopt-fabric-" + APP_VERSION + ".jar...");
         extractResource("/assets/luminaopt-fabric.jar", targetDir.resolve("luminaopt-fabric-" + APP_VERSION + ".jar"));
         progress.accept(50, "Extrayendo luminaopt-neoforge-" + APP_VERSION + ".jar...");
-        extractResource("/assets/luminaopt-neoforge.jar", targetDir.resolve("luminaopt-neoforge-" + APP_VERSION + ".jar"));
+        extractResource("/assets/luminaopt-neoforge.jar",
+                targetDir.resolve("luminaopt-neoforge-" + APP_VERSION + ".jar"));
         progress.accept(75, "Extrayendo luminaopt-forge-" + APP_VERSION + ".jar...");
         extractResource("/assets/luminaopt-forge.jar", targetDir.resolve("luminaopt-forge-" + APP_VERSION + ".jar"));
         progress.accept(90, "Extrayendo LuminaShader.zip...");
@@ -224,7 +245,8 @@ public final class InstallEngine {
                 .GET().build();
         HttpResponse<String> resp = http.send(req, HttpResponse.BodyHandlers.ofString());
         if (resp.statusCode() != 200) {
-            throw new IOException("No se pudo obtener el perfil base para Minecraft " + mcVersion + " (HTTP " + resp.statusCode() + ")");
+            throw new IOException("No se pudo obtener el perfil base para Minecraft " + mcVersion + " (HTTP "
+                    + resp.statusCode() + ")");
         }
 
         Map<String, Object> profileJson = (Map<String, Object>) MiniJson.parse(resp.body());
@@ -232,14 +254,18 @@ public final class InstallEngine {
 
         Path versionDir = mcDir.resolve("versions").resolve(versionId);
         Files.createDirectories(versionDir);
-        Files.writeString(versionDir.resolve(versionId + ".json"), MiniJson.stringify(profileJson), StandardCharsets.UTF_8);
+        Files.writeString(versionDir.resolve(versionId + ".json"), MiniJson.stringify(profileJson),
+                StandardCharsets.UTF_8);
         return versionId;
     }
 
     @SuppressWarnings("unchecked")
-    private String installNeoForgeLoader(Path mcDir, String mcVersion, BiConsumer<Integer, String> progress) throws Exception {
+    private String installNeoForgeLoader(Path mcDir, String mcVersion, BiConsumer<Integer, String> progress)
+            throws Exception {
         // Resolve latest NeoForge version matching mcVersion (e.g. 26.4.1 -> 26.4.1.x)
-        HttpRequest req = HttpRequest.newBuilder(URI.create("https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/neoforge"))
+        HttpRequest req = HttpRequest
+                .newBuilder(
+                        URI.create("https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/neoforge"))
                 .header("User-Agent", USER_AGENT).GET().build();
         HttpResponse<String> resp = http.send(req, HttpResponse.BodyHandlers.ofString());
         if (resp.statusCode() != 200) {
@@ -251,7 +277,8 @@ public final class InstallEngine {
         String latestNf = null;
         for (Object v : versions) {
             String s = String.valueOf(v);
-            if (s.startsWith(prefix)) latestNf = s;
+            if (s.startsWith(prefix))
+                latestNf = s;
         }
         if (latestNf == null) {
             throw new IllegalStateException("NeoForge aun no tiene version publicada para Minecraft " + mcVersion);
@@ -263,13 +290,16 @@ public final class InstallEngine {
             return versionId;
         }
 
-        String dlUrl = "https://maven.neoforged.net/releases/net/neoforged/neoforge/" + latestNf + "/neoforge-" + latestNf + "-installer.jar";
+        String dlUrl = "https://maven.neoforged.net/releases/net/neoforged/neoforge/" + latestNf + "/neoforge-"
+                + latestNf + "-installer.jar";
         Path tempInstaller = Files.createTempFile("lumina-neoforge-", ".jar");
         try {
             progress.accept(30, "Descargando instalador oficial NeoForge " + latestNf + "...");
-            HttpResponse<Path> dl = http.send(HttpRequest.newBuilder(URI.create(dlUrl)).header("User-Agent", USER_AGENT).GET().build(),
+            HttpResponse<Path> dl = http.send(
+                    HttpRequest.newBuilder(URI.create(dlUrl)).header("User-Agent", USER_AGENT).GET().build(),
                     HttpResponse.BodyHandlers.ofFile(tempInstaller));
-            if (dl.statusCode() != 200) throw new IOException("Error descargando NeoForge (HTTP " + dl.statusCode() + ")");
+            if (dl.statusCode() != 200)
+                throw new IOException("Error descargando NeoForge (HTTP " + dl.statusCode() + ")");
 
             progress.accept(42, "Ejecutando instalador NeoForge en segundo plano...");
             runLoaderInstaller(tempInstaller, mcDir);
@@ -280,8 +310,11 @@ public final class InstallEngine {
     }
 
     @SuppressWarnings("unchecked")
-    private String installForgeLoader(Path mcDir, String mcVersion, BiConsumer<Integer, String> progress) throws Exception {
-        HttpRequest req = HttpRequest.newBuilder(URI.create("https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json"))
+    private String installForgeLoader(Path mcDir, String mcVersion, BiConsumer<Integer, String> progress)
+            throws Exception {
+        HttpRequest req = HttpRequest
+                .newBuilder(
+                        URI.create("https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json"))
                 .header("User-Agent", USER_AGENT).GET().build();
         HttpResponse<String> resp = http.send(req, HttpResponse.BodyHandlers.ofString());
         if (resp.statusCode() != 200) {
@@ -290,7 +323,8 @@ public final class InstallEngine {
         Map<String, Object> data = (Map<String, Object>) MiniJson.parse(resp.body());
         Map<String, Object> promos = (Map<String, Object>) data.get("promos");
         Object fv = promos.get(mcVersion + "-recommended");
-        if (fv == null) fv = promos.get(mcVersion + "-latest");
+        if (fv == null)
+            fv = promos.get(mcVersion + "-latest");
         if (fv == null) {
             throw new IllegalStateException("Forge aun no tiene version publicada para Minecraft " + mcVersion);
         }
@@ -302,13 +336,16 @@ public final class InstallEngine {
             return versionId;
         }
 
-        String dlUrl = "https://maven.minecraftforge.net/net/minecraftforge/forge/" + mcVersion + "-" + forgeVer + "/forge-" + mcVersion + "-" + forgeVer + "-installer.jar";
+        String dlUrl = "https://maven.minecraftforge.net/net/minecraftforge/forge/" + mcVersion + "-" + forgeVer
+                + "/forge-" + mcVersion + "-" + forgeVer + "-installer.jar";
         Path tempInstaller = Files.createTempFile("lumina-forge-", ".jar");
         try {
             progress.accept(30, "Descargando instalador oficial Forge " + forgeVer + "...");
-            HttpResponse<Path> dl = http.send(HttpRequest.newBuilder(URI.create(dlUrl)).header("User-Agent", USER_AGENT).GET().build(),
+            HttpResponse<Path> dl = http.send(
+                    HttpRequest.newBuilder(URI.create(dlUrl)).header("User-Agent", USER_AGENT).GET().build(),
                     HttpResponse.BodyHandlers.ofFile(tempInstaller));
-            if (dl.statusCode() != 200) throw new IOException("Error descargando Forge (HTTP " + dl.statusCode() + ")");
+            if (dl.statusCode() != 200)
+                throw new IOException("Error descargando Forge (HTTP " + dl.statusCode() + ")");
 
             progress.accept(42, "Ejecutando instalador Forge en segundo plano...");
             runLoaderInstaller(tempInstaller, mcDir);
@@ -320,7 +357,8 @@ public final class InstallEngine {
 
     private void runLoaderInstaller(Path installerJar, Path mcDir) throws Exception {
         String javaBin = Path.of(System.getProperty("java.home"), "bin", "java").toString();
-        ProcessBuilder pb = new ProcessBuilder(javaBin, "-jar", installerJar.toAbsolutePath().toString(), "--installClient", mcDir.toAbsolutePath().toString());
+        ProcessBuilder pb = new ProcessBuilder(javaBin, "-jar", installerJar.toAbsolutePath().toString(),
+                "--installClient", mcDir.toAbsolutePath().toString());
         pb.redirectErrorStream(true);
         Process p = pb.start();
         String output = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
@@ -331,11 +369,13 @@ public final class InstallEngine {
     }
 
     @SuppressWarnings("unchecked")
-    private void registerLauncherProfile(Path mcDir, String profileKey, String displayName, String versionId, Path profileGameDir) throws IOException {
+    private void registerLauncherProfile(Path mcDir, String profileKey, String displayName, String versionId,
+            Path profileGameDir) throws IOException {
         Path launcherProfiles = mcDir.resolve("launcher_profiles.json");
         Map<String, Object> root;
         if (Files.exists(launcherProfiles)) {
-            Files.copy(launcherProfiles, mcDir.resolve("launcher_profiles.json.luminaopt.bak"), StandardCopyOption.REPLACE_EXISTING);
+            Files.copy(launcherProfiles, mcDir.resolve("launcher_profiles.json.luminaopt.bak"),
+                    StandardCopyOption.REPLACE_EXISTING);
             Object parsed = MiniJson.parse(Files.readString(launcherProfiles, StandardCharsets.UTF_8));
             root = (parsed instanceof Map<?, ?> m) ? (Map<String, Object>) m : new LinkedHashMap<>();
         } else {
@@ -343,7 +383,8 @@ public final class InstallEngine {
             root.put("version", 6);
         }
 
-        Map<String, Object> profiles = (Map<String, Object>) root.computeIfAbsent("profiles", k -> new LinkedHashMap<String, Object>());
+        Map<String, Object> profiles = (Map<String, Object>) root.computeIfAbsent("profiles",
+                k -> new LinkedHashMap<String, Object>());
         String nowIso = Instant.now().truncatedTo(ChronoUnit.MILLIS).toString();
         Map<String, Object> entry = new LinkedHashMap<>();
         entry.put("created", nowIso);
@@ -383,8 +424,7 @@ public final class InstallEngine {
                 isIgpu ? "true" : "false",
                 opts.lodChunkDistance(),
                 isIgpu ? "false" : "true",
-                isIgpu ? "false" : "true"
-        );
+                isIgpu ? "false" : "true");
         Files.writeString(configDir.resolve("luminaopt.properties"), cfg, StandardCharsets.UTF_8);
     }
 
@@ -393,20 +433,27 @@ public final class InstallEngine {
         try {
             String loadersParam = URLEncoder.encode("[\"" + loader.toLowerCase() + "\"]", StandardCharsets.UTF_8);
             String versionsParam = URLEncoder.encode("[\"" + mcVersion + "\"]", StandardCharsets.UTF_8);
-            String url = "https://api.modrinth.com/v2/project/" + slug + "/version?loaders=" + loadersParam + "&game_versions=" + versionsParam;
+            String url = "https://api.modrinth.com/v2/project/" + slug + "/version?loaders=" + loadersParam
+                    + "&game_versions=" + versionsParam;
             HttpResponse<String> resp = http.send(
                     HttpRequest.newBuilder(URI.create(url)).header("User-Agent", USER_AGENT).GET().build(),
                     HttpResponse.BodyHandlers.ofString());
-            if (resp.statusCode() != 200) return false;
+            if (resp.statusCode() != 200)
+                return false;
             List<Object> versions = (List<Object>) MiniJson.parse(resp.body());
-            if (versions == null || versions.isEmpty()) return false;
+            if (versions == null || versions.isEmpty())
+                return false;
             Map<String, Object> latest = (Map<String, Object>) versions.get(0);
             List<Object> files = (List<Object>) latest.get("files");
-            if (files == null || files.isEmpty()) return false;
+            if (files == null || files.isEmpty())
+                return false;
             Map<String, Object> primary = (Map<String, Object>) files.get(0);
             for (Object fo : files) {
                 Map<String, Object> f = (Map<String, Object>) fo;
-                if (Boolean.TRUE.equals(f.get("primary"))) { primary = f; break; }
+                if (Boolean.TRUE.equals(f.get("primary"))) {
+                    primary = f;
+                    break;
+                }
             }
             String fileUrl = String.valueOf(primary.get("url"));
             String fileName = String.valueOf(primary.get("filename"));
@@ -421,11 +468,13 @@ public final class InstallEngine {
     }
 
     private void linkOrSyncShaderPacks(Path globalShaderDir, Path profileShaderDir) {
-        if (globalShaderDir.toAbsolutePath().equals(profileShaderDir.toAbsolutePath())) return;
+        if (globalShaderDir.toAbsolutePath().equals(profileShaderDir.toAbsolutePath()))
+            return;
         try {
             String os = System.getProperty("os.name", "").toLowerCase();
             if (os.contains("win")) {
-                // If profileShaderDir is an empty normal folder, replace with a live NTFS Junction to .minecraft\shaderpacks!
+                // If profileShaderDir is an empty normal folder, replace with a live NTFS
+                // Junction to .minecraft\shaderpacks!
                 if (Files.isDirectory(profileShaderDir) && !Files.isSymbolicLink(profileShaderDir)) {
                     try (var s = Files.list(profileShaderDir)) {
                         if (s.findAny().isEmpty()) {
@@ -440,19 +489,24 @@ public final class InstallEngine {
                     }
                 }
             }
-        } catch (Exception ignored) {}
+        } catch (Exception ignored) {
+        }
 
-        // Fallback: copy all shaderpacks (.zip) from global .minecraft/shaderpacks into profile/shaderpacks
+        // Fallback: copy all shaderpacks (.zip) from global .minecraft/shaderpacks into
+        // profile/shaderpacks
         try {
             Files.createDirectories(profileShaderDir);
             try (var s = Files.list(globalShaderDir)) {
                 s.filter(Files::isRegularFile).forEach(src -> {
                     try {
-                        Files.copy(src, profileShaderDir.resolve(src.getFileName()), StandardCopyOption.REPLACE_EXISTING);
-                    } catch (IOException ignored) {}
+                        Files.copy(src, profileShaderDir.resolve(src.getFileName()),
+                                StandardCopyOption.REPLACE_EXISTING);
+                    } catch (IOException ignored) {
+                    }
                 });
             }
-        } catch (IOException ignored) {}
+        } catch (IOException ignored) {
+        }
     }
 
     private void extractResource(String resourcePath, Path destination) throws IOException {

@@ -17,7 +17,8 @@
     "ClientChunkRetainMixin",
     "OptionsRenderDistanceMixin",
     "SodiumLightDynamicMixin",
-    "LightmapColoredMixin"
+    "LightmapColoredMixin",
+    "SkinCustomizationScreenMixin"
   ],
   "injectors": {
     "defaultRequire": 1

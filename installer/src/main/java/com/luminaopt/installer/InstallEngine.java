@@ -38,7 +38,7 @@ import java.util.function.BiConsumer;
  * LuminaShader.zip!
  */
 public final class InstallEngine {
-    public static final String APP_VERSION = "4.4.0";
+    public static final String APP_VERSION = "4.4.1";
     public static final String[] SUPPORTED_VERSIONS = {
             "26.4.1", "26.4", "26.3", "26.2", "26.1.2", "26.1.1", "26.1"
     };

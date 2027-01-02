@@ -8,6 +8,9 @@ import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 
 import java.awt.image.BufferedImage;
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -22,6 +25,23 @@ import java.util.concurrent.CompletableFuture;
  */
 public final class LuminaSkinEditorScreen extends Screen {
     private static final int VISIBLE_LAYERS = 4;
+
+    // Cross-version bridge: Minecraft 26.1-26.3 calls 4-arg extractRenderState(g, mx, my, pt),
+    // while Minecraft 26.4+ calls 1-arg extractRenderState(g).
+    private static final MethodHandle SUPER_EXTRACT_4ARG = resolveSuperExtract4Arg();
+
+    private static MethodHandle resolveSuperExtract4Arg() {
+        try {
+            return MethodHandles.lookup().findSpecial(
+                    Screen.class,
+                    "extractRenderState",
+                    MethodType.methodType(void.class, GuiGraphicsExtractor.class, int.class, int.class, float.class),
+                    LuminaSkinEditorScreen.class
+            );
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
 
     private enum EditTarget {
         BASE("Base (Int.)"),
@@ -247,10 +267,24 @@ public final class LuminaSkinEditorScreen extends Screen {
                 .bounds(this.width / 2 - 70, this.height - 22, 140, 18).build());
     }
 
+    // Minecraft 26.4 / 26.4.1 render entrypoint
     @Override
     public void extractRenderState(GuiGraphicsExtractor g) {
         super.extractRenderState(g);
+        renderPreviewAndOverlay(g);
+    }
 
+    // Minecraft 26.1 / 26.2 / 26.3 render entrypoint
+    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+        if (SUPER_EXTRACT_4ARG != null) {
+            try {
+                SUPER_EXTRACT_4ARG.invoke(this, g, mouseX, mouseY, partialTick);
+            } catch (Throwable ignored) {}
+        }
+        renderPreviewAndOverlay(g);
+    }
+
+    private void renderPreviewAndOverlay(GuiGraphicsExtractor g) {
         int leftX = this.width / 2 - 202;
         int centerX = leftX + 118;
 

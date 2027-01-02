@@ -1,5 +1,7 @@
 package com.luminaopt.skin;
 
+import net.minecraft.client.Minecraft;
+
 import javax.imageio.ImageIO;
 import java.awt.AlphaComposite;
 import java.awt.Color;
@@ -86,6 +88,12 @@ public final class LuminaSkinCompositor {
         String resourcePath = slimAlex
                 ? "/assets/minecraft/textures/entity/player/slim/alex.png"
                 : "/assets/minecraft/textures/entity/player/wide/steve.png";
+        try (InputStream is = Minecraft.class.getResourceAsStream(resourcePath)) {
+            if (is != null) {
+                BufferedImage img = ImageIO.read(is);
+                if (img != null) return normalizeTo64x64(img);
+            }
+        } catch (Exception ignored) {}
         try (InputStream is = LuminaSkinCompositor.class.getResourceAsStream(resourcePath)) {
             if (is != null) {
                 BufferedImage img = ImageIO.read(is);

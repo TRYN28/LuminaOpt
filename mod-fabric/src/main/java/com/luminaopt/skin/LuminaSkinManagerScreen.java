@@ -8,6 +8,9 @@ import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 
 import java.awt.image.BufferedImage;
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -23,6 +26,23 @@ public final class LuminaSkinManagerScreen extends Screen {
     private static final int VISIBLE_ROWS = 5;
     private static final String BUILTIN_STEVE = "builtin://steve";
     private static final String BUILTIN_ALEX = "builtin://alex";
+
+    // Cross-version bridge: Minecraft 26.1-26.3 calls 4-arg extractRenderState(g, mx, my, pt),
+    // while Minecraft 26.4+ calls 1-arg extractRenderState(g).
+    private static final MethodHandle SUPER_EXTRACT_4ARG = resolveSuperExtract4Arg();
+
+    private static MethodHandle resolveSuperExtract4Arg() {
+        try {
+            return MethodHandles.lookup().findSpecial(
+                    Screen.class,
+                    "extractRenderState",
+                    MethodType.methodType(void.class, GuiGraphicsExtractor.class, int.class, int.class, float.class),
+                    LuminaSkinManagerScreen.class
+            );
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
 
     private final Screen parent;
     private final LuminaSkinPreview3D preview = new LuminaSkinPreview3D();
@@ -175,10 +195,24 @@ public final class LuminaSkinManagerScreen extends Screen {
         ).bounds(this.width / 2 - 80, this.height - 22, 160, 18).build());
     }
 
+    // Minecraft 26.4 / 26.4.1 render entrypoint
     @Override
     public void extractRenderState(GuiGraphicsExtractor g) {
         super.extractRenderState(g);
+        renderPreviewAndOverlay(g);
+    }
 
+    // Minecraft 26.1 / 26.2 / 26.3 render entrypoint
+    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+        if (SUPER_EXTRACT_4ARG != null) {
+            try {
+                SUPER_EXTRACT_4ARG.invoke(this, g, mouseX, mouseY, partialTick);
+            } catch (Throwable ignored) {}
+        }
+        renderPreviewAndOverlay(g);
+    }
+
+    private void renderPreviewAndOverlay(GuiGraphicsExtractor g) {
         // Title
         g.centeredText(this.font, "LuminaOpt — Gestor y Preview 3D de Skins", this.width / 2, 5, 0xFFFFFFFF);
 

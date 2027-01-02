@@ -1,30 +1,32 @@
 package com.luminaopt.skin;
 
 import javax.imageio.ImageIO;
+import java.awt.AlphaComposite;
+import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 /**
- * 64x64 Minecraft Skin Layer & Body-Part Compositor/Editor.
- * Supports independent editing of Base (inner) and Overlay (outer "layout") layers for:
- * Head, Torso, Right Arm, Left Arm, Right Leg, Left Leg — plus:
- * - "Keep Only Head" (erase entire body except head)
- * - "Erase Only Head" (remove head from a Nova Skin / Skindex skin)
- * - "Paste Saved Head" (graft any saved head onto the current skin!)
+ * 64x64 Minecraft Skin Multi-Layer Priority Compositor & Body-Part Editor.
+ * - Supports a full Layer Stack (Index 0 = TOP layer with highest priority, drawn over lower layers).
+ * - Independent editing of Base (inner) and Overlay (outer "layout") layers for all 6 body parts.
+ * - Built-in loader for Minecraft's official Steve (wide) and Alex (slim) textures.
  */
 public final class LuminaSkinCompositor {
     public enum BodyPart {
-        HEAD("Cabeza",          0,  0, 32, 16,  32,  0, 32, 16),
-        TORSO("Torso",         16, 16, 24, 16,  16, 32, 24, 16),
-        RIGHT_ARM("Brazo Der.",40, 16, 16, 16,  40, 32, 16, 16),
-        LEFT_ARM("Brazo Izq.", 32, 48, 16, 16,  48, 48, 16, 16),
-        RIGHT_LEG("Pierna Der.",0, 16, 16, 16,   0, 32, 16, 16),
-        LEFT_LEG("Pierna Izq.",16, 48, 16, 16,   0, 48, 16, 16);
+        HEAD("Cabeza",           0,  0, 32, 16,  32,  0, 32, 16),
+        TORSO("Torso",          16, 16, 24, 16,  16, 32, 24, 16),
+        RIGHT_ARM("Brazo Der.", 40, 16, 16, 16,  40, 32, 16, 16),
+        LEFT_ARM("Brazo Izq.",  32, 48, 16, 16,  48, 48, 16, 16),
+        RIGHT_LEG("Pierna Der.", 0, 16, 16, 16,   0, 32, 16, 16),
+        LEFT_LEG("Pierna Izq.", 16, 48, 16, 16,   0, 48, 16, 16);
 
         public final String label;
         public final int bx, by, bw, bh; // Base (inner) layer UV rectangle
@@ -37,7 +39,81 @@ public final class LuminaSkinCompositor {
         }
     }
 
+    /**
+     * One layer in the Skin Editor Layer Stack.
+     * Layers higher in the list (smaller index) have HIGHER PRIORITY and render on top!
+     */
+    public static final class SkinLayer {
+        public String name;
+        public BufferedImage original;
+        public BufferedImage image;
+        public boolean visible = true;
+
+        public SkinLayer(String name, BufferedImage img) {
+            this.name = name;
+            this.original = copy(img);
+            this.image = copy(img);
+        }
+    }
+
     private LuminaSkinCompositor() {}
+
+    /**
+     * Composes a stack of layers where index 0 is the TOP layer (HIGHEST PRIORITY)
+     * and index (size - 1) is the BOTTOM layer.
+     */
+    public static BufferedImage composeLayers(List<SkinLayer> layers) {
+        BufferedImage out = new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB);
+        if (layers == null || layers.isEmpty()) return out;
+        Graphics2D g = out.createGraphics();
+        g.setComposite(AlphaComposite.SrcOver);
+        // Draw bottom-to-top so index 0 always overrides layers below it!
+        for (int i = layers.size() - 1; i >= 0; i--) {
+            SkinLayer layer = layers.get(i);
+            if (layer != null && layer.visible && layer.image != null) {
+                g.drawImage(layer.image, 0, 0, null);
+            }
+        }
+        g.dispose();
+        return out;
+    }
+
+    /**
+     * Loads Minecraft's built-in Steve or Alex skin texture from the game JAR resources
+     * (with a clean procedural fallback if unavailable).
+     */
+    public static BufferedImage loadDefaultSkin(boolean slimAlex) {
+        String resourcePath = slimAlex
+                ? "/assets/minecraft/textures/entity/player/slim/alex.png"
+                : "/assets/minecraft/textures/entity/player/wide/steve.png";
+        try (InputStream is = LuminaSkinCompositor.class.getResourceAsStream(resourcePath)) {
+            if (is != null) {
+                BufferedImage img = ImageIO.read(is);
+                if (img != null) return normalizeTo64x64(img);
+            }
+        } catch (Exception ignored) {}
+        return createFallbackSkin(slimAlex);
+    }
+
+    public static BufferedImage createEmpty64x64() {
+        return new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB);
+    }
+
+    private static BufferedImage createFallbackSkin(boolean alex) {
+        BufferedImage img = new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = img.createGraphics();
+        g.setColor(alex ? new Color(0xF5C9A6) : new Color(0xC69676));
+        g.fillRect(0, 0, 32, 16); // Head
+        g.setColor(alex ? new Color(0x52883A) : new Color(0x00A8A8));
+        g.fillRect(16, 16, 24, 16); // Torso
+        g.fillRect(40, 16, 16, 16); // Right arm
+        g.fillRect(32, 48, 16, 16); // Left arm
+        g.setColor(alex ? new Color(0x4E3F35) : new Color(0x3B40A4));
+        g.fillRect(0, 16, 16, 16);  // Right leg
+        g.fillRect(16, 48, 16, 16); // Left leg
+        g.dispose();
+        return img;
+    }
 
     public static BufferedImage fromBytes(byte[] pngBytes) throws IOException {
         BufferedImage raw = ImageIO.read(new ByteArrayInputStream(pngBytes));
@@ -57,9 +133,11 @@ public final class LuminaSkinCompositor {
 
     public static BufferedImage copy(BufferedImage src) {
         BufferedImage dst = new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB);
-        Graphics2D g = dst.createGraphics();
-        g.drawImage(src, 0, 0, null);
-        g.dispose();
+        if (src != null) {
+            Graphics2D g = dst.createGraphics();
+            g.drawImage(src, 0, 0, null);
+            g.dispose();
+        }
         return dst;
     }
 
@@ -68,7 +146,6 @@ public final class LuminaSkinCompositor {
         Graphics2D g = dst.createGraphics();
         g.drawImage(src, 0, 0, Math.min(64, src.getWidth()), Math.min(64, src.getHeight()), null);
         g.dispose();
-        // Legacy 64x32 skins: mirror right arm/leg onto left arm/leg so all 6 parts work cleanly
         if (src.getHeight() == 32) {
             copyRect(dst, dst, BodyPart.RIGHT_ARM.bx, BodyPart.RIGHT_ARM.by, BodyPart.LEFT_ARM.bx, BodyPart.LEFT_ARM.by, 16, 16);
             copyRect(dst, dst, BodyPart.RIGHT_LEG.bx, BodyPart.RIGHT_LEG.by, BodyPart.LEFT_LEG.bx, BodyPart.LEFT_LEG.by, 16, 16);
